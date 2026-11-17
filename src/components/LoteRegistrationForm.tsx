@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { SavedListing, LoteItem, DiscogsRelease, ConditionSelection, PricingConfig } from '../types';
 import { MAJOR_GENRE_GROUPS, getAllAvailableSubstyles, saveCustomSubstyle } from '../constants/musicGenres';
+import { getImageProxyUrl } from '../utils/apiFallback';
 
 interface LoteRegistrationFormProps {
   catalogListings: SavedListing[];
@@ -207,7 +208,7 @@ export const LoteRegistrationForm: React.FC<LoteRegistrationFormProps> = ({
             proxyImg.crossOrigin = 'anonymous';
             proxyImg.onload = () => resolve(proxyImg);
             proxyImg.onerror = () => reject(new Error('Failed to load image via proxy'));
-            proxyImg.src = `/api/image-proxy?url=${encodeURIComponent(src)}`;
+            proxyImg.src = getImageProxyUrl(src);
             return;
           }
           reject(new Error('Failed to load image'));
@@ -215,7 +216,7 @@ export const LoteRegistrationForm: React.FC<LoteRegistrationFormProps> = ({
         
         // If it's a remote URL, proactively use image-proxy to ensure CORS headers are present
         if (src.startsWith('http') && !src.startsWith(window.location.origin) && !src.includes('/api/image-proxy')) {
-          img.src = `/api/image-proxy?url=${encodeURIComponent(src)}`;
+          img.src = getImageProxyUrl(src);
         } else {
           img.src = src;
         }

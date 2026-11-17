@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, 
@@ -41,6 +41,15 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      setShowForgotPassword(false);
+    }
+  }, [isOpen, initialTab]);
 
   // Login Form State
   const [loginEmail, setLoginEmail] = useState('');
@@ -333,7 +342,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     Precisa recuperar sua senha? Entre em contato direto com o Valdir no WhatsApp com seu e-mail cadastrado.
                   </p>
                   <a
-                    href={`https://wa.me/5511999999999?text=${encodeURIComponent(`Olá Valdir, esqueci minha senha no site com o e-mail: ${loginEmail || '[meu e-mail]'}`)}`}
+                    href={`https://wa.me/5555981164666?text=${encodeURIComponent(`Olá Valdir, esqueci minha senha no site com o e-mail: ${loginEmail || '[meu e-mail]'}`)}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-[11px] transition-colors"

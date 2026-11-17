@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Track } from '../types';
 import { isVariousArtistsAlbum } from '../utils/formatHelper';
+import { enrichVaArtistsResilient } from '../utils/apiFallback';
 
 interface TracklistViewerProps {
   tracklist: Track[];
@@ -53,16 +54,11 @@ export const TracklistViewer: React.FC<TracklistViewerProps> = ({
     setIsEnriching(true);
     setEnrichStatus(null);
     try {
-      const res = await fetch('/api/enrich-va-artists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          albumTitle: albumTitle || 'Coletânea',
-          albumArtist: albumArtist || 'Vários Artistas',
-          tracklist
-        })
+      const data = await enrichVaArtistsResilient({
+        albumTitle: albumTitle || 'Coletânea',
+        albumArtist: albumArtist || 'Vários Artistas',
+        tracklist
       });
-      const data = await res.json();
       if (data.success && Array.isArray(data.tracklist)) {
         onUpdateTracklist?.(data.tracklist);
         setEnrichStatus('Artistas identificados com sucesso!');
@@ -70,7 +66,7 @@ export const TracklistViewer: React.FC<TracklistViewerProps> = ({
       } else {
         setEnrichStatus(data.error || 'Não foi possível identificar todos os artistas.');
       }
-    } catch (err: any) {
+    } catch {
       setEnrichStatus('Erro de conexão ao identificar artistas.');
     } finally {
       setIsEnriching(false);

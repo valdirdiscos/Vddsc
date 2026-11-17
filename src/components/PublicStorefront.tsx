@@ -60,12 +60,11 @@ import { CustomerAuthModal } from './CustomerAuthModal';
 import { CustomerDashboardModal } from './CustomerDashboardModal';
 import { LogoUploadModal } from './LogoUploadModal';
 import { ValdirVirtualChat } from './ValdirVirtualChat';
-import { InstallPwaBanner } from './InstallPwaBanner';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useLogos } from '../hooks/useLogos';
-import { LOGO_BADGE, LOGO_COLOR, LOGO_BW } from '../assets/logos';
-import { getListingFormatInfo, getItemConditionInfo, isNativistaGauchoItem, getNativistaInfo, isNovelaItem, isOnlineExclusiveItem, getOnlineExclusiveReason, getAlbumParticularities } from '../utils/formatHelper';
+import { getListingFormatInfo, getItemConditionInfo, isNativistaGauchoItem, isNovelaItem, isOnlineExclusiveItem, getAlbumParticularities } from '../utils/formatHelper';
 import { StoreViewMode, getSavedStoreViewMode, saveStoreViewMode } from '../utils/cookieStorage';
+import { fetchArtistBioResilient } from '../utils/apiFallback';
 
 interface PublicStorefrontProps {
   listings: SavedListing[];
@@ -153,8 +152,7 @@ export function PublicStorefront({
     setLoadingBio(true);
     setArtistBioData(null);
 
-    fetch(`/api/artist-bio?artist=${encodeURIComponent(selectedArtist.trim())}`)
-      .then(res => res.json())
+    fetchArtistBioResilient(selectedArtist.trim())
       .then(data => {
         if (isMounted) {
           if (data && data.success && data.bio) {
@@ -471,128 +469,52 @@ export function PublicStorefront({
     });
   }, [listings, searchQuery, selectedArtist, selectedGenre, selectedFormat, selectedCondition, conditionCategory, particularityFilter, sortBy, availabilityFilter, activeMainTab]);
 
-  const genresPills = [
-    { id: 'all', label: '🔥 Todo o Acervo' },
-    { id: 'novela', label: '📺 Trilhas de Novela' },
-    { id: 'nativista', label: '🧉 Música Gaúcha (RS)' },
-    { id: 'promocoes', label: '🏷️ Promoções (% OFF)' },
-    { id: 'lotes', label: '📦 Lotes (4 Discos)' },
-    { id: 'rap_hiphop', label: '🎤 Rap & Hip-Hop' },
-    { id: 'rock', label: '🎸 Rock Clássico' },
-    { id: 'heavy_metal', label: '⚡ Metal & Hard' },
-    { id: 'mpb', label: '🇧🇷 MPB & Tropicália' },
-    { id: 'samba_pagode', label: '🪘 Samba & Pagode' },
-    { id: 'soul_funk', label: '🎷 Soul, Funk & Disco' },
-    { id: 'jazz_blues', label: '🎺 Jazz & Blues' },
-    { id: 'eletronica', label: '🎛️ Eletrônica & Synth' },
-    { id: 'reggae_ska', label: '🟢 Reggae & Dub' },
-    { id: 'sertanejo_regional', label: '🤠 Sertanejo & Forró' },
-    { id: 'pop', label: '✨ Pop' },
-    { id: 'latin_world', label: '🌎 Música Latina' },
-    { id: 'gospel_religioso', label: '🕊️ Gospel' },
-    { id: 'instrumental_soundtracks', label: '🎻 Instrumental & Trilhas' }
+  const genreOptions = [
+    { id: 'all', label: 'Todos os Gêneros' },
+    { id: 'novela', label: 'Trilhas de Novela' },
+    { id: 'nativista', label: 'Música Gaúcha (RS)' },
+    { id: 'promocoes', label: 'Promoções (% OFF)' },
+    { id: 'lotes', label: 'Lotes (4 Discos)' },
+    { id: 'rap_hiphop', label: 'Rap & Hip-Hop' },
+    { id: 'rock', label: 'Rock Clássico' },
+    { id: 'heavy_metal', label: 'Metal & Hard' },
+    { id: 'mpb', label: 'MPB & Tropicália' },
+    { id: 'samba_pagode', label: 'Samba & Pagode' },
+    { id: 'soul_funk', label: 'Soul, Funk & Disco' },
+    { id: 'jazz_blues', label: 'Jazz & Blues' },
+    { id: 'eletronica', label: 'Eletrônica & Synth' },
+    { id: 'reggae_ska', label: 'Reggae & Dub' },
+    { id: 'sertanejo_regional', label: 'Sertanejo & Forró' },
+    { id: 'pop', label: 'Pop' },
+    { id: 'latin_world', label: 'Música Latina' },
+    { id: 'gospel_religioso', label: 'Gospel' },
+    { id: 'instrumental_soundtracks', label: 'Instrumental & Trilhas' }
   ];
 
   return (
     <div className="min-h-screen bg-[#faf8f5] text-slate-900 font-sans flex flex-col selection:bg-amber-200 selection:text-amber-950">
-      
-      {/* PWA App Install & Bookmark Helper Banner */}
-      <InstallPwaBanner />
 
-      {/* Top Banner & Fast Perks */}
-      <div className="bg-slate-950 text-slate-300 text-[11px] py-2 px-4 border-b border-slate-800">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4 flex-wrap">
-            <span className="flex items-center gap-1.5 text-amber-400 font-semibold">
-              <Sparkles className="h-3.5 w-3.5" />
-              Acervo Especializado em Vinis & Raridades
-            </span>
-            <span className="hidden md:inline text-slate-500">•</span>
-            <span className="hidden md:inline text-slate-400">
-              📦 Embalagem reforçada anti-impacto para todo o Brasil
-            </span>
-            <span className="hidden md:inline text-slate-500">•</span>
-            <span className="hidden md:inline text-slate-400">
-              📍 Retirada no balcão da loja física
-            </span>
-          </div>
+      {/* Main Header / Navigation - Clean & Editorial */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+          <div className="flex items-center justify-between gap-4">
 
-          <div className="flex items-center gap-3">
-            {/* Marketplaces quick links in top banner */}
-            <div className="flex items-center gap-1.5 text-[10px]">
-              <span className="text-slate-400 font-semibold hidden lg:inline">Lojas Oficiais:</span>
-              <a
-                href={OFFICIAL_MARKETPLACE_LINKS.shopee.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2 py-0.5 rounded-md bg-[#ee4d2d]/25 hover:bg-[#ee4d2d] text-orange-300 hover:text-white border border-[#ee4d2d]/40 transition-all font-black flex items-center gap-1"
-                title="Compre na nossa loja oficial da Shopee com frete grátis e cupons"
-              >
-                <ShoppingBag className="h-3 w-3" />
-                <span>Shopee</span>
-              </a>
-              <a
-                href={OFFICIAL_MARKETPLACE_LINKS.mercadolivre.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2 py-0.5 rounded-md bg-[#ffe600]/25 hover:bg-[#ffe600] text-yellow-300 hover:text-slate-950 border border-[#ffe600]/40 transition-all font-black flex items-center gap-1"
-                title="Compre pelo Mercado Livre com Mercado Envios e garantia"
-              >
-                <Store className="h-3 w-3" />
-                <span>Mercado Livre</span>
-              </a>
-              <a
-                href={OFFICIAL_MARKETPLACE_LINKS.discogs.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white border border-slate-700 transition-all font-black flex items-center gap-1"
-                title="Consulte nosso acervo internacional no Discogs"
-              >
-                <Disc className="h-3 w-3 text-amber-400" />
-                <span>Discogs</span>
-              </a>
-            </div>
-
-            <span className="text-slate-700 hidden sm:inline">|</span>
-
-            <a
-              href={`https://wa.me/${whatsappNumber.replace(/\D/g, '')}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-emerald-400 font-bold transition-colors flex items-center gap-1"
-            >
-              <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
-              <span>WhatsApp da Loja</span>
-            </a>
-
-            <span className="text-slate-700">|</span>
-
-            {/* Intranet Access Link */}
+            {/* Brand */}
             <button
               type="button"
-              onClick={onOpenIntranet}
-              className="text-slate-400 hover:text-amber-300 font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-              title="Acessar Sistema Interno / Balcão da Loja"
+              onClick={() => {
+                setActiveMainTab('discos');
+                setSelectedFormat('vinyl');
+                setSelectedArtist(null);
+                setSelectedGenre('all');
+              }}
+              className="flex items-center gap-3 text-left cursor-pointer group shrink-0"
             >
-              <Lock className="h-3 w-3 text-amber-400" />
-              <span>Intranet / Balcão</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Header / Navigation */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-amber-900/10 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5">
-          <div className="flex items-center justify-between gap-4">
-            
-            {/* Logo */}
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 p-1 border border-amber-500/30 flex items-center justify-center shadow-md shrink-0 overflow-hidden">
-                <img 
-                  src={logoColor} 
-                  alt="Valdir Discos" 
-                  className="w-full h-full object-contain rounded-xl hover:scale-105 transition-transform"
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-500/10 p-1 border border-amber-500/25 flex items-center justify-center shrink-0 overflow-hidden">
+                <img
+                  src={logoColor}
+                  alt="Valdir Discos"
+                  className="w-full h-full object-contain rounded-lg group-hover:scale-105 transition-transform"
                   referrerPolicy="no-referrer"
                   onError={(e) => {
                     e.currentTarget.onerror = null;
@@ -601,33 +523,25 @@ export function PublicStorefront({
                 />
               </div>
               <div>
-                <div className="flex items-baseline gap-2">
-                  <h1 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-                    VALDIR DISCOS
-                  </h1>
-                  <span className="text-[10px] uppercase font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-200">
-                    Online
-                  </span>
-                  <span className="hidden md:inline-block text-xs font-serif italic text-amber-700 font-bold">
-                    Disco é cultura.
-                  </span>
-                </div>
-                <p className="text-[11px] font-medium text-slate-500 hidden sm:block">
-                  Vinis de Colecionador, Raridades & Músicas Selecionadas
+                <h1 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight leading-none">
+                  VALDIR DISCOS
+                </h1>
+                <p className="text-[11px] font-serif italic text-amber-800 mt-0.5 hidden sm:block">
+                  Disco é cultura.
                 </p>
               </div>
-            </div>
+            </button>
 
             {/* Live Search Bar */}
-            <div className="flex-1 max-w-lg hidden md:block">
+            <div className="flex-1 max-w-md hidden md:block">
               <div className="relative">
                 <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Buscar por artista, álbum, música, gênero..."
+                  placeholder="Buscar artista, álbum, faixa ou selo..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-9 py-2 bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-xs font-medium text-slate-900 rounded-2xl border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-hidden transition-all shadow-inner"
+                  className="w-full pl-10 pr-9 py-2 bg-slate-100/80 hover:bg-slate-100 focus:bg-white text-xs font-medium text-slate-900 rounded-xl border border-slate-200 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15 focus:outline-hidden transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -641,28 +555,21 @@ export function PublicStorefront({
               </div>
             </div>
 
-            {/* Actions: Customer Account, Cart & Intranet Toggle */}
-            <div className="flex items-center gap-2 sm:gap-3">
-              {/* Customer Account Button */}
+            {/* Actions */}
+            <div className="flex items-center gap-2">
               {isCustomerLoggedIn && currentCustomer ? (
                 <button
                   type="button"
                   onClick={() => setIsDashboardModalOpen(true)}
-                  className="px-3 py-2 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-amber-200 rounded-2xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-xs active:scale-95"
+                  className="px-3 py-2 bg-amber-50 hover:bg-amber-100/80 text-amber-900 border border-amber-200 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95"
                   title="Acessar Minha Conta e Pedidos"
                 >
                   <div className="w-5 h-5 rounded-full bg-amber-600 text-white flex items-center justify-center font-black text-[10px]">
                     {currentCustomer.name.charAt(0).toUpperCase()}
                   </div>
-                  <span className="hidden sm:inline font-black max-w-[90px] truncate">
+                  <span className="hidden sm:inline font-bold max-w-[90px] truncate">
                     {currentCustomer.name.split(' ')[0]}
                   </span>
-                  {currentCustomer.wishlist && currentCustomer.wishlist.length > 0 && (
-                    <span className="flex items-center gap-0.5 text-[10px] text-rose-600 font-black">
-                      <Heart className="h-3 w-3 fill-rose-600" />
-                      {currentCustomer.wishlist.length}
-                    </span>
-                  )}
                 </button>
               ) : (
                 <button
@@ -671,34 +578,41 @@ export function PublicStorefront({
                     setAuthModalTab('login');
                     setIsAuthModalOpen(true);
                   }}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200/80 text-slate-800 rounded-2xl font-bold text-xs flex items-center gap-1.5 border border-slate-200 transition-all cursor-pointer active:scale-95"
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200/80 text-slate-800 rounded-xl font-semibold text-xs flex items-center gap-1.5 border border-slate-200/80 transition-all cursor-pointer active:scale-95"
                 >
                   <User className="h-3.5 w-3.5 text-slate-600" />
-                  <span className="hidden sm:inline">Entrar / Minha Conta</span>
+                  <span className="hidden sm:inline">Minha Conta</span>
                   <span className="sm:hidden">Entrar</span>
                 </button>
               )}
 
-              {/* Cart Button */}
               <button
                 type="button"
                 onClick={() => setIsCartOpen(true)}
-                className="relative px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-2xl font-bold text-xs flex items-center gap-2 shadow-md shadow-amber-600/20 transition-all cursor-pointer active:scale-95"
+                className="relative px-3.5 py-2 bg-slate-900 hover:bg-amber-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95"
               >
                 <ShoppingBag className="h-4 w-4" />
                 <span className="hidden sm:inline">Carrinho</span>
                 {totalCartCount > 0 && (
-                  <span className="w-5 h-5 rounded-full bg-white text-amber-950 font-black text-[10px] flex items-center justify-center shadow-xs">
+                  <span className="w-5 h-5 rounded-full bg-amber-500 text-slate-950 font-black text-[10px] flex items-center justify-center">
                     {totalCartCount}
                   </span>
                 )}
               </button>
-            </div>
 
+              <button
+                type="button"
+                onClick={onOpenIntranet}
+                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+                title="Intranet / Balcão"
+              >
+                <Lock className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Mobile Search Bar */}
-          <div className="mt-3 block md:hidden">
+          <div className="mt-2.5 block md:hidden">
             <div className="relative">
               <Search className="h-4 w-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -721,186 +635,48 @@ export function PublicStorefront({
           </div>
         </div>
 
-        {/* Categorias Principais - Menu Limpo, Direto e Focado em Vendas */}
-        <nav className="border-t border-b border-slate-200/80 bg-white/95 backdrop-blur-sm sticky top-0 z-30 shadow-xs">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
-            <div className="flex items-center gap-1.5 shrink-0">
-              {/* Discos de Vinil */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('discos');
-                  setSelectedFormat('vinyl');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'discos'
-                    ? 'bg-amber-900 text-white border-amber-900 shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <Disc className="h-3.5 w-3.5 text-amber-400" />
-                <span>Discos (Vinil)</span>
-              </button>
-
-              {/* CDs */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('cds');
-                  setSelectedFormat('cd');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'cds'
-                    ? 'bg-amber-900 text-white border-amber-900 shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <span className="text-[11px]">💿</span>
-                <span>CDs</span>
-              </button>
-
-              {/* DVDs */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('dvds');
-                  setSelectedFormat('dvd');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'dvds'
-                    ? 'bg-amber-900 text-white border-amber-900 shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <span className="text-[11px]">🎬</span>
-                <span>DVDs</span>
-              </button>
-
-              {/* Música Gaúcha (Nativista) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('nativista');
-                  setSelectedFormat('all');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'nativista'
-                    ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
-                    : 'bg-emerald-50/80 text-emerald-950 border-emerald-200 hover:bg-emerald-100/70'
-                }`}
-              >
-                <span className="text-[12px]">🧉</span>
-                <span>Música Gaúcha</span>
-              </button>
-
-              {/* Lotes de Discos */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('lotes');
-                  setSelectedFormat('all');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'lotes'
-                    ? 'bg-slate-900 text-amber-300 border-slate-900 shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <Package className="h-3.5 w-3.5 text-amber-500" />
-                <span>Lotes (4 Discos)</span>
-              </button>
-
-              {/* Promoções */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('promocoes');
-                  setSelectedFormat('all');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'promocoes'
-                    ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                    : 'bg-rose-50/80 text-rose-950 border-rose-200 hover:bg-rose-100/70'
-                }`}
-              >
-                <Percent className="h-3.5 w-3.5 text-rose-600" />
-                <span>Promoções</span>
-              </button>
-
-              {/* Exclusivos do Site */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('exclusivos');
-                  setSelectedFormat('all');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'exclusivos'
-                    ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs'
-                    : 'bg-amber-50 text-amber-950 border-amber-200 hover:bg-amber-100/80'
-                }`}
-              >
-                <Star className="h-3.5 w-3.5 text-amber-600 fill-amber-600" />
-                <span>Exclusivos</span>
-              </button>
-
-              {/* Camisetas */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('tshirts');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'tshirts'
-                    ? 'bg-amber-950 text-amber-200 border-amber-950 shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <Shirt className="h-3.5 w-3.5 text-amber-600" />
-                <span>Camisetas</span>
-              </button>
-
-              {/* Música Digital */}
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('musica_online');
-                }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1.5 ${
-                  activeMainTab === 'musica_online' || activeMainTab === 'playlists'
-                    ? 'bg-indigo-900 text-white border-indigo-900 shadow-xs'
-                    : 'bg-indigo-50/80 text-indigo-950 border-indigo-200 hover:bg-indigo-100/70'
-                }`}
-              >
-                <Headphones className="h-3.5 w-3.5 text-indigo-500" />
-                <span>Música Digital</span>
-              </button>
-            </div>
-
-            {/* Link Sobre a Loja */}
-            <div className="flex items-center gap-1.5 shrink-0 ml-auto pl-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveMainTab('about');
-                }}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border flex items-center gap-1 ${
-                  activeMainTab === 'about'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Info className="h-3 w-3 text-slate-400" />
-                <span>Sobre</span>
-              </button>
-            </div>
+        {/* Clean Single Navigation Strip */}
+        <nav className="border-t border-slate-100 bg-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {[
+              { id: 'discos' as const, label: 'Vinis', format: 'vinyl' },
+              { id: 'cds' as const, label: 'CDs', format: 'cd' },
+              { id: 'dvds' as const, label: 'DVDs', format: 'dvd' },
+              { id: 'nativista' as const, label: 'Música Gaúcha', format: 'all' },
+              { id: 'lotes' as const, label: 'Lotes', format: 'all' },
+              { id: 'promocoes' as const, label: 'Promoções', format: 'all' },
+              { id: 'exclusivos' as const, label: 'Exclusivos', format: 'all' },
+              { id: 'tshirts' as const, label: 'Camisetas' },
+              { id: 'musica_online' as const, label: 'Música Digital' },
+              { id: 'about' as const, label: 'Sobre' }
+            ].map((tab) => {
+              const isActive =
+                activeMainTab === tab.id ||
+                (tab.id === 'musica_online' && activeMainTab === 'playlists');
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveMainTab(tab.id);
+                    if (tab.format) setSelectedFormat(tab.format);
+                  }}
+                  className={`px-3 py-2.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer border-b-2 ${
+                    isActive
+                      ? 'border-amber-700 text-amber-900'
+                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
-          {/* Sub-menu minimalista quando estiver em Música Digital */}
+          {/* Sub-menu apenas para Música Digital */}
           {(activeMainTab === 'musica_online' || activeMainTab === 'playlists') && (
-            <div className="border-t border-indigo-100 bg-indigo-50/50 px-3 sm:px-6 py-1.5">
+            <div className="border-t border-indigo-100 bg-indigo-50/40 px-4 sm:px-6 py-1.5">
               <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
-                <span className="text-[11px] font-bold text-indigo-900/70 shrink-0">Opções Digitais:</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -909,8 +685,8 @@ export function PublicStorefront({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     activeMainTab === 'musica_online' && onlineMusicSubTab === 'digital'
-                      ? 'bg-indigo-900 text-white shadow-xs'
-                      : 'bg-white text-indigo-950 border border-indigo-200 hover:bg-indigo-50'
+                      ? 'bg-indigo-900 text-white'
+                      : 'text-indigo-900 hover:bg-indigo-100/70'
                   }`}
                 >
                   Downloads (FLAC / MP3)
@@ -923,8 +699,8 @@ export function PublicStorefront({
                   }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     activeMainTab === 'musica_online' && onlineMusicSubTab === 'streaming'
-                      ? 'bg-indigo-900 text-white shadow-xs'
-                      : 'bg-white text-indigo-950 border border-indigo-200 hover:bg-indigo-50'
+                      ? 'bg-indigo-900 text-white'
+                      : 'text-indigo-900 hover:bg-indigo-100/70'
                   }`}
                 >
                   Playlists Spotify & YouTube
@@ -938,8 +714,8 @@ export function PublicStorefront({
                     }}
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                       activeMainTab === 'musica_online' && onlineMusicSubTab === 'dj_sets'
-                        ? 'bg-indigo-900 text-white shadow-xs'
-                        : 'bg-white text-indigo-950 border border-indigo-200 hover:bg-indigo-50'
+                        ? 'bg-indigo-900 text-white'
+                        : 'text-indigo-900 hover:bg-indigo-100/70'
                     }`}
                   >
                     Sets de DJs ({playlists.length})
@@ -949,70 +725,10 @@ export function PublicStorefront({
             </div>
           )}
         </nav>
-
-        {/* Music Genre Filter Strip */}
-        {(activeMainTab === 'discos' || activeMainTab === 'cds' || activeMainTab === 'dvds' || activeMainTab === 'nativista' || activeMainTab === 'exclusivos' || activeMainTab === 'highlights' || activeMainTab === 'lotes' || activeMainTab === 'promocoes') && (
-          <div className="border-t border-slate-100 bg-slate-50/70 py-1.5 px-3 sm:px-6">
-            <div className="max-w-7xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 hidden sm:inline shrink-0">
-                Gênero:
-              </span>
-              {genresPills.map(g => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => setSelectedGenre(g.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer border ${
-                    selectedGenre === g.id
-                      ? 'bg-amber-700 text-white border-amber-700 shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-        
-        {/* Contato do WhatsApp - Limpo, Direto e Bem Visível (Sem poluição visual) */}
-        {!searchQuery && (
-          <div className="bg-emerald-50/90 border border-emerald-300/80 rounded-2xl p-3 sm:px-4 sm:py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-3 w-full sm:w-auto">
-              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <MessageCircle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-sm font-black text-slate-900">
-                    Atendimento Valdir Discos
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-full border border-emerald-300/70">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                    WhatsApp Online
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600 font-medium truncate">
-                  (55) 98116-4666 • Dúvidas sobre discos, conservação ou encomendas
-                </p>
-              </div>
-            </div>
-
-            <a
-              href={`https://wa.me/${whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent('Olá Valdir! Vi o catálogo no site e gostaria de tirar uma dúvida sobre um disco.')}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs rounded-xl transition-all shadow-xs flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-            >
-              <MessageCircle className="h-4 w-4" />
-              <span>Chamar no WhatsApp</span>
-            </a>
-          </div>
-        )}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
 
         {/* Nativista & Música Gaúcha Spotlight Banner (when on Nativista tab and not searching) */}
         {!searchQuery && activeMainTab === 'nativista' && (
@@ -1310,34 +1026,41 @@ export function PublicStorefront({
               </div>
             )}
 
-            {/* Filter and Sorting Toolbar - Limpo, Direto e Focado no Produto */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200/80 shadow-xs">
+            {/* Filter and Sorting Toolbar - Limpo, Compacto e Focado */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-2 border-b border-slate-200/80">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg">
-                  {filteredListings.length} {filteredListings.length === 1 ? 'item' : 'itens'}
+                <span className="text-xs font-semibold text-slate-500 mr-1">
+                  {filteredListings.length} {filteredListings.length === 1 ? 'disco' : 'discos'}
                 </span>
+
+                {/* Genre Filter Select (Moved cleanly from sticky header) */}
+                <select
+                  value={selectedGenre}
+                  onChange={(e) => setSelectedGenre(e.target.value)}
+                  className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                >
+                  {genreOptions.map(g => (
+                    <option key={g.id} value={g.id}>{g.label}</option>
+                  ))}
+                </select>
 
                 {/* Format Filter */}
                 <select
                   value={selectedFormat}
                   onChange={(e) => setSelectedFormat(e.target.value)}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden cursor-pointer"
+                  className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
                   {activeMainTab === 'discos' ? (
                     <>
                       <option value="vinyl">Vinis: Todos</option>
-                      <option value="lp">LPs 12"</option>
-                      <option value="single">Compactos 7"</option>
-                      <option value="vinyl_10">Vinil 10"</option>
+                      <option value="lp">LPs 12&quot;</option>
+                      <option value="single">Compactos 7&quot;</option>
+                      <option value="vinyl_10">Vinil 10&quot;</option>
                     </>
                   ) : activeMainTab === 'cds' ? (
-                    <>
-                      <option value="cd">CDs: Todos</option>
-                    </>
+                    <option value="cd">CDs: Todos</option>
                   ) : activeMainTab === 'dvds' ? (
-                    <>
-                      <option value="dvd">DVDs: Todos</option>
-                    </>
+                    <option value="dvd">DVDs: Todos</option>
                   ) : (
                     <>
                       <option value="all">Formato: Todos</option>
@@ -1348,18 +1071,17 @@ export function PublicStorefront({
                   )}
                 </select>
 
-                {/* Availability Filter */}
+                {/* Availability & Condition Combined Light Selectors */}
                 <select
                   value={availabilityFilter}
                   onChange={(e) => setAvailabilityFilter(e.target.value as any)}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-bold text-slate-800 focus:outline-hidden cursor-pointer"
+                  className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
-                  <option value="all">Todos</option>
-                  <option value="available">🟢 Disponíveis</option>
-                  <option value="sold">🔴 Vendidos</option>
+                  <option value="all">Status: Todos</option>
+                  <option value="available">Disponíveis</option>
+                  <option value="sold">Vendidos</option>
                 </select>
 
-                {/* Condition Filter */}
                 <select
                   value={conditionCategory !== 'all' ? conditionCategory : selectedCondition}
                   onChange={(e) => {
@@ -1378,19 +1100,18 @@ export function PublicStorefront({
                       setSelectedCondition(val);
                     }
                   }}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden cursor-pointer"
+                  className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
-                  <option value="all">Condição: Todas</option>
+                  <option value="all">Estado: Todos</option>
                   <option value="new">Novos / Lacrados</option>
                   <option value="nm_plus">Near Mint (NM)</option>
                   <option value="vg_plus">VG+ ou superior</option>
                 </select>
 
-                {/* Particularity / Edition Filter */}
                 <select
                   value={particularityFilter}
                   onChange={(e) => setParticularityFilter(e.target.value as any)}
-                  className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden cursor-pointer"
+                  className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-medium text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
                 >
                   <option value="all">Edição: Todas</option>
                   <option value="double">Álbuns Duplos</option>
@@ -1401,76 +1122,66 @@ export function PublicStorefront({
               </div>
 
               {/* Sorting & View Mode Controls */}
-              <div className="flex items-center gap-2 flex-wrap self-end sm:self-center">
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
-                    className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-bold text-slate-800 focus:outline-hidden cursor-pointer"
-                  >
-                    <option value="newest">🔥 Mais Recentes</option>
-                    <option value="price_asc">💰 Menor Preço</option>
-                    <option value="price_desc">💎 Maior Preço</option>
-                    <option value="artist_asc">🔤 Artista (A-Z)</option>
-                  </select>
-                </div>
+              <div className="flex items-center gap-2 self-end sm:self-center">
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 font-semibold text-slate-700 focus:outline-hidden focus:border-amber-500 cursor-pointer"
+                >
+                  <option value="newest">Mais Recentes</option>
+                  <option value="price_asc">Menor Preço</option>
+                  <option value="price_desc">Maior Preço</option>
+                  <option value="artist_asc">Artista (A-Z)</option>
+                </select>
 
-                {/* View Mode Switcher */}
-                <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shadow-inner">
+                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
                   <button
                     type="button"
                     onClick={() => handleStoreViewModeChange('grid')}
-                    className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`p-1.5 rounded-md text-xs transition-all cursor-pointer ${
                       storeViewMode === 'grid'
-                        ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                        ? 'bg-white text-slate-950 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
-                    title="Modo Grade Vitrine"
+                    title="Grade Vitrine"
                   >
                     <LayoutGrid className="h-3.5 w-3.5" />
-                    <span className="text-[10px] hidden md:inline">Grade</span>
                   </button>
-
                   <button
                     type="button"
                     onClick={() => handleStoreViewModeChange('compact')}
-                    className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`p-1.5 rounded-md text-xs transition-all cursor-pointer ${
                       storeViewMode === 'compact'
-                        ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                        ? 'bg-white text-slate-950 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
-                    title="Modo Grade Compacta"
+                    title="Grade Compacta"
                   >
                     <Grid3X3 className="h-3.5 w-3.5" />
-                    <span className="text-[10px] hidden md:inline">Compacto</span>
                   </button>
-
                   <button
                     type="button"
                     onClick={() => handleStoreViewModeChange('list')}
-                    className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`p-1.5 rounded-md text-xs transition-all cursor-pointer ${
                       storeViewMode === 'list'
-                        ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                        ? 'bg-white text-slate-950 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
-                    title="Modo Lista Detalhada"
+                    title="Lista"
                   >
                     <List className="h-3.5 w-3.5" />
-                    <span className="text-[10px] hidden md:inline">Lista</span>
                   </button>
-
                   <button
                     type="button"
                     onClick={() => handleStoreViewModeChange('table_no_photos')}
-                    className={`p-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`p-1.5 rounded-md text-xs transition-all cursor-pointer ${
                       storeViewMode === 'table_no_photos'
-                        ? 'bg-white text-slate-950 shadow-xs ring-1 ring-slate-200'
+                        ? 'bg-white text-slate-950 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
-                    title="Modo Tabela Rápida"
+                    title="Tabela Rápida"
                   >
                     <Table className="h-3.5 w-3.5" />
-                    <span className="text-[10px] hidden md:inline">Tabela</span>
                   </button>
                 </div>
               </div>
@@ -1696,7 +1407,7 @@ export function PublicStorefront({
                       animate={{ opacity: 1, y: 0 }}
                       className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col sm:flex-row items-stretch overflow-hidden group hover:border-amber-400/60 p-3 sm:p-4 gap-3.5"
                     >
-                      {/* Left: Cover Thumbnail with Minimal Badges */}
+                      {/* Left: Cover Thumbnail (Clean, at most 1 highlight badge) */}
                       <div 
                         onClick={() => setSelectedProduct(item)}
                         className="w-full sm:w-28 sm:h-28 aspect-square rounded-xl bg-slate-900 relative overflow-hidden cursor-pointer shrink-0"
@@ -1716,28 +1427,14 @@ export function PublicStorefront({
                           </div>
                         )}
 
-                        {/* Minimal Badges on image */}
-                        <div className="absolute top-1.5 left-1.5 flex flex-col gap-0.5 items-start">
-                          <span className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase shadow-xs ${formatInfo.badgeBg}`}>
-                            {formatInfo.badgeLabel}
+                        {!isSoldOrUnavailable && (isPromo || item.isLote) && (
+                          <span className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase shadow-xs ${
+                            isPromo ? 'bg-rose-600 text-white' : 'bg-slate-900 text-amber-300'
+                          }`}>
+                            {isPromo ? promoBadge : `Lote ${item.loteItemCount || 4}`}
                           </span>
-                          {conditionInfo.isNew ? (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-emerald-600 text-white shadow-xs uppercase">
-                              Novo
-                            </span>
-                          ) : condition?.mediaCondition ? (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-slate-950/80 text-slate-100 backdrop-blur-xs shadow-xs">
-                              {condition.mediaCondition}
-                            </span>
-                          ) : null}
-                          {isNativista && (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-emerald-800 text-white shadow-xs">
-                              🧉 Nativista
-                            </span>
-                          )}
-                        </div>
+                        )}
 
-                        {/* Sold overlay */}
                         {isSoldOrUnavailable && (
                           <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-1 text-center">
                             <span className="px-2 py-0.5 bg-rose-600/90 text-white font-black text-[9px] uppercase tracking-wider rounded">
@@ -1922,7 +1619,7 @@ export function PublicStorefront({
                         storeViewMode === 'compact' ? 'rounded-xl' : 'rounded-2xl'
                       }`}
                     >
-                      {/* Card Image */}
+                      {/* Card Image - Pure cover art with max 1 status badge */}
                       <div 
                         onClick={() => setSelectedProduct(item)}
                         className="aspect-square bg-slate-900 relative overflow-hidden cursor-pointer"
@@ -1942,55 +1639,23 @@ export function PublicStorefront({
                           </div>
                         )}
 
-                        {/* Minimal, Uncluttered Badges on Image */}
-                        <div className="absolute top-1.5 left-1.5 flex flex-col gap-0.5 items-start max-w-[85%]">
-                          {/* Lote */}
-                          {item.isLote && (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-slate-900 text-amber-300 shadow-xs uppercase tracking-wider border border-amber-500/40">
-                              Lote {item.loteItemCount || 4}
-                            </span>
-                          )}
-
-                          {/* Promo */}
-                          {isPromo && (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-rose-600 text-white shadow-xs uppercase tracking-wider border border-rose-400/40">
-                              {promoBadge}
-                            </span>
-                          )}
-
-                          {/* Formato */}
-                          <span className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase shadow-xs ${formatInfo.badgeBg}`}>
-                            {formatInfo.badgeLabel}
+                        {!isSoldOrUnavailable && (isPromo || item.isLote || isOnlineExclusiveItem(item)) && (
+                          <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-xs ${
+                            isPromo
+                              ? 'bg-rose-600 text-white'
+                              : item.isLote
+                              ? 'bg-slate-900 text-amber-300'
+                              : 'bg-amber-400 text-slate-950'
+                          }`}>
+                            {isPromo
+                              ? promoBadge
+                              : item.isLote
+                              ? `Lote ${item.loteItemCount || 4}`
+                              : 'Exclusivo'}
                           </span>
+                        )}
 
-                          {/* Nativista / Música Gaúcha */}
-                          {isNativista && (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-emerald-800 text-white shadow-xs flex items-center gap-0.5 border border-emerald-600/40 uppercase tracking-wider">
-                              <span>🧉</span>
-                              <span>Nativista</span>
-                            </span>
-                          )}
-
-                          {/* Exclusivo Site */}
-                          {isOnlineExclusiveItem(item) && (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-amber-400 text-slate-950 shadow-xs uppercase tracking-wider">
-                              ⭐ Exclusivo
-                            </span>
-                          )}
-
-                          {/* Condição simplificada: "VG+", "EX", "Novo", etc. SEM A PALAVRA 'Mídia:' */}
-                          {conditionInfo.isNew ? (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-emerald-600 text-white shadow-xs uppercase tracking-wide">
-                              Novo
-                            </span>
-                          ) : condition?.mediaCondition ? (
-                            <span className="px-1.5 py-0.2 rounded text-[8px] font-black bg-slate-950/80 text-slate-100 backdrop-blur-xs shadow-xs">
-                              {condition.mediaCondition}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        {/* Heart Wishlist Button */}
+                        {/* Heart Wishlist Button (clean hover-reveal unless favorited) */}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -2002,125 +1667,96 @@ export function PublicStorefront({
                             }
                             toggleWishlist(item.id);
                           }}
-                          className={`absolute top-1.5 right-1.5 p-1.5 rounded-full backdrop-blur-md transition-all cursor-pointer shadow-sm ${
+                          className={`absolute top-2 right-2 p-1.5 rounded-full backdrop-blur-md transition-all cursor-pointer shadow-xs ${
                             isInWishlist(item.id)
-                              ? 'bg-rose-500 text-white hover:bg-rose-600 scale-110'
-                              : 'bg-black/50 text-white/80 hover:text-white hover:bg-black/70'
+                              ? 'bg-rose-500 text-white opacity-100'
+                              : 'bg-black/45 text-white/85 hover:text-white hover:bg-black/70 opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
                           }`}
                           title={isInWishlist(item.id) ? 'Remover dos Favoritos' : 'Adicionar à Lista de Desejos'}
                         >
-                          <Heart className={`h-3 w-3 ${isInWishlist(item.id) ? 'fill-white' : ''}`} />
+                          <Heart className={`h-3.5 w-3.5 ${isInWishlist(item.id) ? 'fill-white' : ''}`} />
                         </button>
 
                         {/* Sold / Out of stock overlay */}
                         {isSoldOrUnavailable && (
-                          <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-[1px] flex flex-col items-center justify-center p-2 text-center">
-                            <span className="px-2 py-0.5 bg-rose-600/90 text-white font-black text-[10px] uppercase tracking-wider rounded shadow-md border border-rose-400/40">
+                          <div className="absolute inset-0 bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-2 text-center">
+                            <span className="px-2.5 py-1 bg-rose-600/95 text-white font-black text-[10px] uppercase tracking-wider rounded-md shadow-sm">
                               Esgotado
                             </span>
                           </div>
                         )}
                       </div>
 
-                      {/* Card Details */}
+                      {/* Card Details - Clean Editorial Typography */}
                       <div className={`flex-1 flex flex-col justify-between ${
-                        storeViewMode === 'compact' ? 'p-2.5 space-y-1.5' : 'p-3.5 space-y-2'
+                        storeViewMode === 'compact' ? 'p-2.5 space-y-2' : 'p-3.5 space-y-2.5'
                       }`}>
                         <div 
                           onClick={() => setSelectedProduct(item)}
-                          className="cursor-pointer space-y-0.5"
+                          className="cursor-pointer space-y-1"
                         >
-                          <h4 className={`font-bold text-slate-900 line-clamp-2 leading-snug group-hover:text-amber-700 transition-colors ${
+                          <h4 className={`font-bold text-slate-900 line-clamp-2 leading-snug group-hover:text-amber-800 transition-colors ${
                             storeViewMode === 'compact' ? 'text-[11px]' : 'text-xs'
                           }`}>
                             {release.title}
                           </h4>
-                          <div className="flex items-center">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedArtist(release.artist);
-                              }}
-                              className={`font-bold text-amber-800 hover:text-amber-950 hover:underline truncate cursor-pointer text-left ${
-                                storeViewMode === 'compact' ? 'text-[10px]' : 'text-[11px]'
-                              }`}
-                              title={`Ver página do artista ${release.artist}`}
-                            >
-                              {release.artist}
-                            </button>
-                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedArtist(release.artist);
+                            }}
+                            className={`font-semibold text-amber-800 hover:text-amber-950 hover:underline truncate block max-w-full cursor-pointer text-left ${
+                              storeViewMode === 'compact' ? 'text-[10px]' : 'text-[11px]'
+                            }`}
+                            title={`Ver página do artista ${release.artist}`}
+                          >
+                            {release.artist}
+                          </button>
+
                           <p className="text-[10px] text-slate-500 truncate">
-                            {release.label || 'Nacional'} {release.year ? `• ${release.year}` : ''}
+                            {formatInfo.badgeLabel}
+                            {conditionInfo.isNew
+                              ? ' · Novo'
+                              : condition?.mediaCondition
+                              ? ` · ${condition.mediaCondition}`
+                              : ''}
+                            {release.year ? ` · ${release.year}` : ''}
+                            {particularities[0] ? ` · ${particularities[0].shortLabel}` : ''}
                           </p>
-
-                          {/* Bonus text chip if exists */}
-                          {bonusText && (
-                            <div className="pt-0.5">
-                              <span className="text-[8px] font-bold text-amber-900 bg-amber-100/90 border border-amber-300 px-1.5 py-0.2 rounded flex items-center gap-1">
-                                <Gift className="h-2.5 w-2.5 text-amber-600 shrink-0" />
-                                <span className="truncate max-w-[120px]">{bonusText}</span>
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Particularidades chips in card info below photo */}
-                          {particularities.length > 0 && (
-                            <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                              {particularities.slice(0, 2).map((part) => (
-                                <span
-                                  key={part.id}
-                                  className="text-[8.5px] font-bold text-amber-950 bg-amber-50 border border-amber-200/80 px-1.5 py-0.2 rounded flex items-center gap-1"
-                                >
-                                  <span>{part.icon}</span>
-                                  <span className="truncate max-w-[100px]">{part.shortLabel}</span>
-                                </span>
-                              ))}
-                            </div>
-                          )}
                         </div>
 
                         {/* Pricing & Action */}
-                        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-1.5">
-                          <div>
-                            <span className="text-[8px] text-slate-400 font-semibold block uppercase leading-none">
-                              {isPromo ? 'Promo' : 'Preço'}
-                            </span>
-                            <div className="flex items-baseline gap-1 flex-wrap">
-                              {isPromo && origPrice > price && (
-                                <span className="text-[9px] line-through text-slate-400 font-bold font-mono">
-                                  R$ {origPrice.toFixed(2)}
-                                </span>
-                              )}
-                              <span className={`font-black ${
-                                storeViewMode === 'compact' ? 'text-xs' : 'text-sm'
-                              } ${
-                                isSoldOrUnavailable 
-                                  ? 'text-slate-500 line-through' 
-                                  : isPromo 
-                                  ? 'text-rose-600 font-mono' 
-                                  : 'text-slate-950'
-                              }`}>
-                                R$ {price.toFixed(2)}
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                          <div className="flex items-baseline gap-1.5 flex-wrap">
+                            {isPromo && origPrice > price && (
+                              <span className="text-[10px] line-through text-slate-400 font-medium font-mono">
+                                R$ {origPrice.toFixed(2)}
                               </span>
-                            </div>
+                            )}
+                            <span className={`font-black ${
+                              storeViewMode === 'compact' ? 'text-xs' : 'text-sm'
+                            } ${
+                              isSoldOrUnavailable 
+                                ? 'text-slate-400 line-through' 
+                                : isPromo 
+                                ? 'text-rose-600' 
+                                : 'text-slate-950'
+                            }`}>
+                              R$ {price.toFixed(2)}
+                            </span>
                           </div>
 
                           {isSoldOrUnavailable ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedProduct(item)}
-                              className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[10px] rounded-lg transition-all cursor-pointer border border-slate-300 flex items-center gap-1 shrink-0"
-                              title="Ver detalhes do item esgotado"
-                            >
-                              <Eye className="h-3 w-3 text-slate-500" />
-                              <span>Esgotado</span>
-                            </button>
+                            <span className="text-[10px] font-bold text-slate-400 uppercase">
+                              Indisponível
+                            </span>
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleAddToCart(item)}
-                              className={`bg-amber-600 hover:bg-amber-500 text-white rounded-xl transition-all cursor-pointer shadow-xs active:scale-90 shrink-0 ${
+                              className={`bg-slate-900 hover:bg-amber-700 text-white transition-all cursor-pointer active:scale-95 shrink-0 ${
                                 storeViewMode === 'compact' ? 'p-1.5 rounded-lg' : 'p-2 rounded-xl'
                               }`}
                               title="Adicionar ao Carrinho"
@@ -2277,10 +1913,10 @@ export function PublicStorefront({
               </div>
             </div>
 
-            {/* Col 4: Contact & Store */}
-            <div className="space-y-2">
-              <h5 className="font-bold text-white uppercase text-[11px] tracking-wider">Atendimento Direto</h5>
-              <div className="space-y-1.5">
+            {/* Col 4: Contact, Schedule & Shipping */}
+            <div className="space-y-3">
+              <h5 className="font-bold text-white uppercase text-[11px] tracking-wider">Atendimento & Envio</h5>
+              <div className="space-y-2">
                 <a
                   href={`https://wa.me/${whatsappNumber.replace(/\D/g, '')}`}
                   target="_blank"
@@ -2290,20 +1926,15 @@ export function PublicStorefront({
                   <MessageCircle className="h-4 w-4" />
                   <span>WhatsApp: (55) 98116-4666</span>
                 </a>
-                <p className="text-[11px] text-slate-500">
-                  PIX: <span className="font-mono text-slate-400">{pixKey}</span>
+                <p className="text-[11px] text-slate-400">
+                  PIX: <span className="font-mono text-slate-300">{pixKey}</span>
                 </p>
+                <ul className="text-[11px] text-slate-400 space-y-1 pt-1">
+                  <li>Seg a Sex: 09h às 18h · Sáb: 09h às 14h</li>
+                  <li>Embalagem blindada com papelão duplo</li>
+                  <li>Retirada no balcão disponível</li>
+                </ul>
               </div>
-            </div>
-
-            {/* Col 4: Horários & Formas de Envio */}
-            <div className="space-y-3">
-              <span className="text-xs font-black uppercase tracking-wider text-amber-400 block">Atendimento & Envio</span>
-              <ul className="text-xs text-slate-400 space-y-1.5 leading-relaxed">
-                <li>• Seg a Sex: 09h às 18h | Sáb: 09h às 14h</li>
-                <li>• Envio seguro com plástico bolha e cantoneiras</li>
-                <li>• Retirada em mãos disponível na loja</li>
-              </ul>
             </div>
 
           </div>

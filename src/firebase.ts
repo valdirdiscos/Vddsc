@@ -5,6 +5,7 @@ import {
   addDoc, 
   getDocs, 
   getDoc,
+  getDocFromServer,
   deleteDoc, 
   doc, 
   updateDoc, 
@@ -93,11 +94,43 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   return errInfo;
 }
 
+/**
+ * Recursively removes undefined values from objects and arrays before writing to Firestore.
+ */
+export function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.filter(v => v !== undefined).map(v => stripUndefined(v)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const cleaned: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value as Record<string, any>)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefined(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+export async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+
+void testConnection();
+
 export { 
   collection, 
   addDoc, 
   getDocs, 
   getDoc,
+  getDocFromServer,
   deleteDoc, 
   doc, 
   updateDoc, 

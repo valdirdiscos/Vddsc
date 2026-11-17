@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { SavedListing } from '../types';
 import { useLogos } from '../hooks/useLogos';
+import { SHARED_API_BASE } from '../utils/apiFallback';
 
 interface MessageItem {
   id: string;
@@ -239,7 +240,12 @@ export function ValdirVirtualChat({
         text: m.text
       }));
 
-      const res = await fetch('/api/valdir-chat', {
+      const apiUrl =
+        typeof window !== 'undefined' && !window.location.origin.includes('run.app')
+          ? `${SHARED_API_BASE}/api/valdir-chat`
+          : '/api/valdir-chat';
+
+      const res = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -251,7 +257,8 @@ export function ValdirVirtualChat({
       });
 
       let replyText = '';
-      if (res.ok) {
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         replyText = data.reply || '';
       }

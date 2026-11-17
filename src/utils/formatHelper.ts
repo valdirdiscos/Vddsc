@@ -1411,13 +1411,26 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
   // 1e. Remove qualquer palavra residual de "loc:", "gaveta:" com dois pontos
   cleaned = cleaned.replace(/\b(?:loc(?:aliza[çc][ãa]o)?|gav(?:eta)?|local)\s*[:]\s*/gi, '');
 
-  // 2. Remove repetições redundantes de formato de vinil
+  // 2. Remove repetições e prefixos redundantes de formato de vinil e mídia
+  // "LP LP", "LP Vinil", "LP Disco de Vinil", "LP Disco Vinil", "LP Álbum", "LP Disco" -> "LP"
+  cleaned = cleaned.replace(/^LP\s+(?:LP|vinil|disco\s+de\s+vinil|disco\s+vinil|[áa]lbum|disco)\s*[:-]?\s*/i, 'LP ');
+  // "CD CD", "CD Compact Disc", "CD Disco" -> "CD"
+  cleaned = cleaned.replace(/^CD\s+(?:CD|compact\s+disc|disco)\s*[:-]?\s*/i, 'CD ');
+  // "DVD DVD", "DVD Vídeo" -> "DVD"
+  cleaned = cleaned.replace(/^DVD\s+(?:DVD|v[íi]deo|disco)\s*[:-]?\s*/i, 'DVD ');
+  // "K7 K7", "Fita K7 K7", "K7 Fita" -> "K7"
+  cleaned = cleaned.replace(/^(?:fita\s+k7|k7)\s+(?:k7|fita|fita\s+k7|cassete)\s*[:-]?\s*/i, platform === 'mercadolivre' ? 'K7 ' : 'Fita K7 ');
+  // "Compacto Compacto", "Compacto 7" Compacto" -> "Compacto"
+  cleaned = cleaned.replace(/^compacto(?:\s+7")?\s+(?:compacto|single|vinil|disco)\s*[:-]?\s*/i, platform === 'mercadolivre' ? 'Compacto ' : 'Compacto 7" ');
+  // "Single Single", "Single 12" Single" -> "Single"
+  cleaned = cleaned.replace(/^single(?:\s+12")?\s+(?:single|maxi|maxi-single|vinil|disco)\s*[:-]?\s*/i, platform === 'mercadolivre' ? 'Single ' : 'Single 12" ');
+  
   // "Disco de Vinil LP", "Disco De Vinil LP", "Disco Vinil LP" -> "LP"
   cleaned = cleaned.replace(/^(?:disco\s+de\s+vinil\s+lp|disco\s+vinil\s+lp)\s*[:-]?\s*/i, 'LP ');
   // "Vinil LP" -> "LP" (especialmente no Mercado Livre, onde cada caractere conta)
   cleaned = cleaned.replace(/^vinil\s+lp\s*[:-]?\s*/i, 'LP ');
-  // "Disco de Vinil", "Disco Vinil" sem LP -> "Vinil"
-  cleaned = cleaned.replace(/^(?:disco\s+de\s+vinil|disco\s+vinil)\s*[:-]?\s*/i, 'Vinil ');
+  // "Disco de Vinil", "Disco Vinil" sem LP -> "LP"
+  cleaned = cleaned.replace(/^(?:disco\s+de\s+vinil|disco\s+vinil)\s*[:-]?\s*/i, 'LP ');
 
   // 3. Elimina completamente termos genéricos vazios em coletâneas ('Various', 'Various Artists', 'Vários Artistas', 'VA', 'Coletânea')
   // Diretriz estrita da Valdir Discos: NUNCA usar palavras genéricas ou vazias em títulos de marketplace.
@@ -1434,7 +1447,10 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
   cleaned = cleaned.replace(/\bvarious\s*[-–—:]\s*/gi, '');
   cleaned = cleaned.replace(/\bva\s*[-–—:]\s*/gi, '');
 
-  // 4. Encurta avisos de condição no Mercado Livre (onde o limite é 60 caracteres)
+  // 4. Redundância de Álbuns Homônimos (Artista - Artista, ex: "Tim Maia - Tim Maia" -> "Tim Maia")
+  cleaned = cleaned.replace(/\b([A-Za-z0-9À-ÿ\s]{3,30})\s*[-–—]\s*\1\b/i, '$1');
+
+  // 5. Encurta e desduplica avisos de condição
   if (platform === 'mercadolivre') {
     cleaned = cleaned.replace(/\[\s*apenas\s+disco(?:\/m[íi]dia)?\s*\]/gi, '[SEM CAPA]');
     cleaned = cleaned.replace(/\[\s*apenas\s+capa(?:\s*\(sem\s+disco\))?\s*\]/gi, '[SEM DISCO]');
@@ -1443,15 +1459,83 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
     cleaned = cleaned.replace(/\[\s*sem\s+disco\s*\]/gi, '[SEM DISCO]');
     cleaned = cleaned.replace(/\[\s*sem\s+capa\s*\]/gi, '[SEM CAPA]');
   }
+  cleaned = cleaned.replace(/(\[SEM CAPA\])\s*\[SEM CAPA\]/gi, '$1');
+  cleaned = cleaned.replace(/(\[SEM DISCO\])\s*\[SEM DISCO\]/gi, '$1');
+  cleaned = cleaned.replace(/(\[APENAS CAPA\])\s*\[APENAS CAPA\]/gi, '$1');
+  cleaned = cleaned.replace(/(\[APENAS DISCO\])\s*\[APENAS DISCO\]/gi, '$1');
+  cleaned = cleaned.replace(/\b(NOVO LACRADO)\s+NOVO LACRADO\b/gi, '$1');
 
-  // 5. Remove colchetes vazios ou duplicados (ex: "[cx01] [cx01]" -> "[cx01]")
+  // 6. Remove anos duplicados: "(1986) (1986)" -> "(1986)", "(1986) 1986" -> "(1986)"
+  cleaned = cleaned.replace(/\((\d{4})\)\s*(?:\(\1\)|\1)/g, '($1)');
+
+  // 7. Remove colchetes vazios ou duplicados em qualquer lugar do título
   cleaned = cleaned.replace(/\[\s*\]/g, '');
   cleaned = cleaned.replace(/(\[[^\]]+\])\s*\1/g, '$1');
 
-  // 6. Normaliza espaços múltiplos
+  // Se houver tags de colchetes idênticas repetidas ao longo do texto, remove duplicatas
+  const bracketMatches = cleaned.match(/\[[^\]]+\]/g);
+  if (bracketMatches && bracketMatches.length > 1) {
+    const seen = new Set<string>();
+    cleaned = cleaned.replace(/\[[^\]]+\]/g, (match) => {
+      const lower = match.toLowerCase();
+      if (seen.has(lower)) {
+        return '';
+      }
+      seen.add(lower);
+      return match;
+    });
+  }
+
+  // 8. Normaliza hífens e pontuação redundante
+  cleaned = cleaned.replace(/\s*[-–—]\s*[-–—]\s*/g, ' - ');
+  cleaned = cleaned.replace(/\s*[-–—]\s*$/g, '');
+
+  // 9. Normaliza espaços múltiplos
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
 
   return cleaned;
+}
+
+/**
+ * Elimina repetições e redundâncias dentro da descrição dos anúncios.
+ * - Garante apenas uma menção ao identificador de acervo [X]
+ * - Garante apenas uma menção a "fotos originais do produto"
+ * - Garante apenas uma seção de "DIFERENCIAL DE ENVIO"
+ * - Remove quebras de linha em excesso (mais de 2 consecutivas)
+ */
+export function cleanDescriptionRedundancies(description: string): string {
+  if (!description) return '';
+  let cleaned = description;
+
+  // 1. Remove menções repetidas ao código de localização
+  const locMatch = cleaned.match(/^📍\s*(\[[^\]]+\])\n*/);
+  if (locMatch) {
+    const locTag = locMatch[1];
+    const rest = cleaned.substring(locMatch[0].length);
+    const cleanedRest = rest.replace(new RegExp(`📍\\s*\\${locTag}\\n*`, 'g'), '');
+    cleaned = `${locMatch[0]}${cleanedRest}`;
+  }
+
+  // 2. Remove repetições de "fotos originais do produto"
+  let fotosCount = 0;
+  cleaned = cleaned.replace(/(?:📷\s*)?(?:\*|_)?fotos originais do produto(?:\*|_)?/gi, (match) => {
+    fotosCount++;
+    return fotosCount === 1 ? match : '';
+  });
+
+  // 3. Remove seções duplicadas de Diferencial de Envio se houver
+  const envioRegex = /📦\s*\*\*DIFERENCIAL DE ENVIO[\s\S]*?(?=\n\n[A-Z0-9#]|\n\n$|$)/gi;
+  let envioCount = 0;
+  cleaned = cleaned.replace(envioRegex, (match) => {
+    envioCount++;
+    return envioCount === 1 ? match : '';
+  });
+
+  // 4. Normaliza quebras de linha
+  cleaned = cleaned.replace(/\r\n/g, '\n');
+  cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+
+  return cleaned.trim();
 }
 
 /**
@@ -1526,7 +1610,12 @@ export function buildOptimizedTitle(params: {
     if (isVA) {
       base = `${cleanTit}${yearStr}`.trim();
     } else if (cleanArt && cleanTit) {
-      base = `${cleanArt} - ${cleanTit}${yearStr}`.trim();
+      // Evita redundância de álbuns homônimos (onde o artista e o álbum têm o mesmo nome)
+      if (cleanArt.toLowerCase() === cleanTit.toLowerCase()) {
+        base = `${cleanArt}${yearStr}`.trim();
+      } else {
+        base = `${cleanArt} - ${cleanTit}${yearStr}`.trim();
+      }
     } else {
       base = `${cleanArt || cleanTit}${yearStr}`.trim();
     }

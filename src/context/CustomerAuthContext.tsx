@@ -15,7 +15,8 @@ import {
   onSnapshot,
   query,
   where,
-  orderBy
+  orderBy,
+  stripUndefined
 } from '../firebase';
 
 // Initial Demo Customer for fast exploration
@@ -221,7 +222,7 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
       // Persist last login to Firestore
       try {
-        await setDoc(doc(db, 'customer_accounts', updatedProfile.id), updatedProfile, { merge: true });
+        await setDoc(doc(db, 'customer_accounts', updatedProfile.id), stripUndefined(updatedProfile), { merge: true });
       } catch (e) {
         console.warn('Failed updating lastLogin in Firestore:', e);
       }
@@ -251,10 +252,20 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     try {
       const cleanEmail = data.email.trim().toLowerCase();
 
-      // Check if email already registered
-      const existing = allCustomerAccounts.find(
+      // Check if email already registered in memory
+      let existing = allCustomerAccounts.find(
         acc => acc.email.toLowerCase() === cleanEmail
       );
+
+      // Also verify directly in Firestore so registrations across devices don't duplicate
+      if (!existing) {
+        try {
+          const snap = await getDocs(query(collection(db, 'customer_accounts'), where('email', '==', cleanEmail)));
+          snap.forEach((docSnap) => {
+            existing = docSnap.data() as CustomerAccount;
+          });
+        } catch {}
+      }
 
       if (existing) {
         setIsLoading(false);
@@ -262,14 +273,26 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       }
 
       const accountId = `cust_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const newAccount: CustomerAccount = {
+      const cleanAddress: CustomerAddress | undefined = data.address
+        ? stripUndefined({
+            cep: data.address.cep?.trim() || '',
+            street: data.address.street?.trim() || '',
+            number: data.address.number?.trim() || '',
+            complement: data.address.complement?.trim() || '',
+            neighborhood: data.address.neighborhood?.trim() || '',
+            city: data.address.city?.trim() || '',
+            state: data.address.state?.trim() || ''
+          })
+        : undefined;
+
+      const rawAccount: CustomerAccount = {
         id: accountId,
         email: cleanEmail,
         password: data.password.trim(),
         name: data.name.trim(),
         phone: data.phone?.trim() || '',
         cpf: data.cpf?.trim() || '',
-        address: data.address,
+        ...(cleanAddress ? { address: cleanAddress } : {}),
         wishlist: [],
         favoriteGenres: [],
         createdAt: new Date().toISOString(),
@@ -277,6 +300,34 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         ordersCount: 0,
         totalSpent: 0
       };
+      const newAccount = stripUndefined(rawAccount);
+
+      // Save to Firestore first (with clean payload — zero undefined fields)
+      let cloudSynced = false;
+      try {
+        await setDoc(doc(db, 'customer_accounts', accountId), newAccount);
+        cloudSynced = true;
+      } catch (e: any) {
+        console.warn('Erro ao sincronizar conta do cliente na nuvem:', e);
+      }
+
+      // Also register in the store's customer database if possible
+      try {
+        const crmDoc = stripUndefined({
+          id: accountId,
+          name: newAccount.name,
+          phone: newAccount.phone || '',
+          email: newAccount.email,
+          city: cleanAddress?.city || '',
+          state: cleanAddress?.state || '',
+          ...(cleanAddress ? { address: cleanAddress } : {}),
+          notes: 'Cadastrado pela Loja Online',
+          createdAt: newAccount.createdAt
+        });
+        await setDoc(doc(db, 'customers', accountId), crmDoc);
+      } catch (crmErr) {
+        console.warn('CRM customer mirror sync warning:', crmErr);
+      }
 
       // Save to state and local storage
       const updatedList = [...allCustomerAccounts, newAccount];
@@ -286,30 +337,13 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setCurrentCustomer(newAccount);
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newAccount));
 
-      // Save to Firestore
-      try {
-        await setDoc(doc(db, 'customer_accounts', accountId), newAccount);
-      } catch (e) {
-        console.warn('Saved customer locally, error syncing to cloud:', e);
-      }
-
-      // Also register in the store's customer database if not present
-      try {
-        await setDoc(doc(db, 'customers', accountId), {
-          id: accountId,
-          name: newAccount.name,
-          phone: newAccount.phone,
-          email: newAccount.email,
-          city: newAccount.address?.city || '',
-          state: newAccount.address?.state || '',
-          address: newAccount.address,
-          notes: 'Cadastrado pela Loja Online',
-          createdAt: newAccount.createdAt
-        });
-      } catch {}
-
       setIsLoading(false);
-      return { success: true, message: `Conta criada com sucesso! Seja muito bem-vindo, ${newAccount.name.split(' ')[0]}!` };
+      return {
+        success: true,
+        message: cloudSynced
+          ? `Conta criada com sucesso! Seja muito bem-vindo, ${newAccount.name.split(' ')[0]}!`
+          : `Conta criada neste dispositivo! Seja muito bem-vindo, ${newAccount.name.split(' ')[0]}!`
+      };
     } catch (err: any) {
       setIsLoading(false);
       return { success: false, message: err.message || 'Erro ao cadastrar conta.' };
@@ -322,12 +356,12 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
 
     try {
-      const updated: CustomerAccount = {
+      const updated: CustomerAccount = stripUndefined({
         ...currentCustomer,
         ...data,
         id: currentCustomer.id, // Immutable ID
         email: data.email ? data.email.trim().toLowerCase() : currentCustomer.email
-      };
+      });
 
       setCurrentCustomer(updated);
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
@@ -398,12 +432,12 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     const orderNumber = `VD-ONL-${Math.floor(1000 + Math.random() * 9000)}`;
     const orderId = `ord_onl_${timestamp}`;
 
-    const newOrder: CustomerOnlineOrder = {
+    const newOrder: CustomerOnlineOrder = stripUndefined({
       ...orderData,
       id: orderId,
       orderNumber,
       createdAt: new Date().toISOString()
-    };
+    });
 
     // Update local state and storage
     const updatedOrders = [newOrder, ...allOnlineOrders];
@@ -412,11 +446,11 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
     // If logged in, update customer metrics
     if (currentCustomer) {
-      const updatedCustomer: CustomerAccount = {
+      const updatedCustomer: CustomerAccount = stripUndefined({
         ...currentCustomer,
         ordersCount: (currentCustomer.ordersCount || 0) + 1,
         totalSpent: (currentCustomer.totalSpent || 0) + newOrder.totalAmount
-      };
+      });
       setCurrentCustomer(updatedCustomer);
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updatedCustomer));
 
@@ -447,10 +481,10 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(updatedList));
 
     try {
-      await updateDoc(doc(db, 'online_orders', orderId), {
+      await updateDoc(doc(db, 'online_orders', orderId), stripUndefined({
         ...updates,
         updatedAt: new Date().toISOString()
-      });
+      }));
     } catch (e) {
       console.warn('Updated order status locally, cloud sync failed:', e);
     }

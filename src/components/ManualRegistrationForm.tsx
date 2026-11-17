@@ -21,6 +21,7 @@ import {
 import { DiscogsRelease, ConditionSelection, PricingConfig, Track } from '../types';
 import { GOLDMINE_VINYL_MEDIA, GOLDMINE_VINYL_SLEEVE } from '../constants';
 import { isVariousArtistsAlbum } from '../utils/formatHelper';
+import { enrichVaArtistsResilient } from '../utils/apiFallback';
 import { MAJOR_GENRE_GROUPS, getAllAvailableSubstyles, saveCustomSubstyle } from '../constants/musicGenres';
 
 interface ManualRegistrationFormProps {
@@ -153,17 +154,12 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
         };
       });
 
-      const res = await fetch('/api/enrich-va-artists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          albumTitle: title || 'Coletânea V.A.',
-          albumArtist: artist || 'Vários Artistas',
-          tracklist: parsedTracks
-        })
+      const data = await enrichVaArtistsResilient({
+        albumTitle: title || 'Coletânea V.A.',
+        albumArtist: artist || 'Vários Artistas',
+        tracklist: parsedTracks
       });
 
-      const data = await res.json();
       if (data.success && Array.isArray(data.tracklist) && data.tracklist.length > 0) {
         const formattedLines = data.tracklist.map((t: Track) => {
           const art = t.artist ? `${t.artist} - ` : '';
@@ -172,13 +168,13 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
           return `${pos}${art}${t.title}${dur}`;
         });
         setTracksText(formattedLines.join('\n'));
-        setVaEnrichFeedback('✓ Artistas de cada faixa identificados com sucesso pela IA!');
+        setVaEnrichFeedback(data.note || '✓ Artistas de cada faixa identificados com sucesso!');
         setTimeout(() => setVaEnrichFeedback(null), 4500);
       } else {
         setVaEnrichFeedback(data.error || 'Não foi possível identificar todos os artistas.');
       }
-    } catch (err: any) {
-      setVaEnrichFeedback('Erro de conexão ao identificar artistas.');
+    } catch {
+      setVaEnrichFeedback('Erro ao organizar os artistas das faixas.');
     } finally {
       setIsEnrichingVa(false);
     }
@@ -190,9 +186,35 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
 
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCoverImage(reader.result);
-      }
+      if (typeof reader.result !== 'string') return;
+      const rawDataUrl = reader.result;
+      const img = new window.Image();
+      img.onload = () => {
+        const maxSide = 850;
+        let width = img.width;
+        let height = img.height;
+        if (width > height && width > maxSide) {
+          height = Math.round((height * maxSide) / width);
+          width = maxSide;
+        } else if (height >= width && height > maxSide) {
+          width = Math.round((width * maxSide) / height);
+          height = maxSide;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setCoverImage(rawDataUrl);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        setCoverImage(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = () => setCoverImage(rawDataUrl);
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };

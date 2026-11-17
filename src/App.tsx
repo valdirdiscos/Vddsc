@@ -73,7 +73,8 @@ import { IntranetAuthModal } from './components/IntranetAuthModal';
 import { UnderConstructionPage } from './components/UnderConstructionPage';
 import { useCustomerAuth } from './context/CustomerAuthContext';
 import { getSalesChannelMeta } from './utils/qrcode';
-import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle } from './utils/formatHelper';
+import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies } from './utils/formatHelper';
+import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds } from './utils/apiFallback';
 import { SEED_LISTINGS } from './data/seedListings';
 
 function isImportedCountry(country?: string): boolean {
@@ -131,7 +132,7 @@ import { LogoUploadModal } from './components/LogoUploadModal';
 import { useLogos } from './hooks/useLogos';
 import { useAuth, ROLE_LABELS } from './context/AuthContext';
 import { GOLDMINE_CONDITIONS, DEFAULT_PRICING } from './constants';
-import { db, collection, getDocs, setDoc, doc, deleteDoc, query } from './firebase';
+import { db, collection, getDocs, setDoc, doc, deleteDoc, query, stripUndefined } from './firebase';
 
 export default function App() {
   // Authorization & Permissions State
@@ -205,13 +206,16 @@ export default function App() {
         ) {
           setAppMode('intranet');
           setMainTab('announce');
+          if (!isStaff) {
+            setIsIntranetAuthModalOpen(true);
+          }
         }
       } catch {}
     };
     handleUrlRoute();
     window.addEventListener('hashchange', handleUrlRoute);
     return () => window.removeEventListener('hashchange', handleUrlRoute);
-  }, []);
+  }, [isStaff]);
 
   // Main Tab Navigation ('store_pos' = physical store real-time POS, 'online_orders' = website orders, 'marketplaces' = Shopee & Mercado Livre hub, 'digital_storage' = hi-res music & storage manager, 'announce' = create announcements, 'catalog' = organized database catalog, 'omnichannel' = sales channels, 'playlists' = dj sets, 'clients' = customer management)
   const [mainTab, setMainTab] = useState<'store_pos' | 'online_orders' | 'marketplaces' | 'digital_storage' | 'announce' | 'catalog' | 'omnichannel' | 'playlists' | 'clients'>('store_pos');
@@ -557,11 +561,7 @@ export default function App() {
     }
 
     let isMounted = true;
-    const idQuery = artistId ? `&artistId=${encodeURIComponent(String(artistId))}` : '';
-    const url = `/api/artist-bio?artist=${encodeURIComponent(artistName)}${idQuery}&discogsOnly=true`;
-
-    fetch(url)
-      .then((res) => res.json())
+    fetchArtistBioResilient(artistName, artistId, true)
       .then((data) => {
         if (isMounted) {
           if (data && data.success && data.bio && typeof data.bio === 'string' && data.bio.trim() !== '') {
@@ -1204,14 +1204,8 @@ export default function App() {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
+      const data = await extractDiscogsResilient(payload);
+      if (!data.success || !data.release) {
         throw new Error(data.error || 'Não foi possível extrair as informações do disco.');
       }
 
@@ -1236,7 +1230,7 @@ export default function App() {
       // Auto-trigger Dual Ad Generation for an absolute magic experience
       await autoGenerateAllAds(data.release, condition, pricing, drawer);
     } catch (err: any) {
-      setError(err.message || 'Ocorreu um erro ao conectar com o servidor.');
+      setError(err.message || 'Ocorreu um erro ao extrair os dados do disco.');
     } finally {
       setLoading(false);
     }
@@ -1255,28 +1249,20 @@ export default function App() {
         ? (currentPricing.directPrice !== undefined && currentPricing.directPrice !== null && currentPricing.directPrice > 0 ? currentPricing.directPrice : currentPricing.basePriceBrl)
         : calculateShopeePrice(currentPricing);
 
-      const payload = {
+      const data = await generateAllAdsResilient({
         release: currentRelease,
         condition: currentCondition,
         pricing: { ...currentPricing, basePriceBrl: userPrice, directPrice: userPrice },
         drawer: currentDrawer
-      };
-
-      const res = await fetch('/api/generate-all', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
       });
-
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Erro na geração unificada de anúncios IA.');
-      }
 
       setShopeeListing(data.shopee);
       setMercadoLivreListing(data.mercadolivre);
-      setSuccessMsg('Anúncios Shopee e Mercado Livre gerados com Inteligência Artificial!');
+      setSuccessMsg(
+        data.fallback
+          ? 'Anúncios Shopee e Mercado Livre gerados automaticamente!'
+          : 'Anúncios Shopee e Mercado Livre gerados com Inteligência Artificial!'
+      );
     } catch (err: any) {
       setError(`Metadados extraídos, mas a geração do anúncio falhou: ${err.message}`);
     } finally {
@@ -1295,26 +1281,14 @@ export default function App() {
         ? (pricing.directPrice !== undefined && pricing.directPrice !== null && pricing.directPrice > 0 ? pricing.directPrice : pricing.basePriceBrl)
         : calculateShopeePrice(pricing);
 
-      const payload = {
+      const data = await generateAllAdsResilient({
         release,
         condition,
         pricing: { ...pricing, basePriceBrl: userPrice, directPrice: userPrice },
         drawer,
         isGarimpo,
         garimpoDetails: isGarimpo ? garimpoDetails : undefined
-      };
-
-      const res = await fetch('/api/generate-all', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
       });
-
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Erro ao gerar anúncios.');
-      }
 
       setShopeeListing(data.shopee);
       setMercadoLivreListing(data.mercadolivre);
@@ -1502,38 +1476,21 @@ export default function App() {
         }
 
         // 1. Extract Details
-        const extractRes = await fetch('/api/extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-
-        const extractData = await extractRes.json();
-        if (!extractRes.ok || !extractData.success) {
+        const extractData = await extractDiscogsResilient(payload);
+        if (!extractData.success || !extractData.release) {
           throw new Error(extractData.error || 'Não foi possível extrair metadados.');
         }
 
         const extractedRelease: DiscogsRelease = extractData.release;
 
-        // 2. Generate Ads using IA
+        // 2. Generate Ads
         const shopeePrice = calculateShopeePrice(pricing);
-        const payloadGen = {
+        const genData = await generateAllAdsResilient({
           release: extractedRelease,
           condition: conditionPreset,
           pricing: { ...pricing, basePriceBrl: shopeePrice },
           drawer: batchLoc
-        };
-
-        const genRes = await fetch('/api/generate-all', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payloadGen)
         });
-
-        const genData = await genRes.json();
-        if (!genRes.ok || !genData.success) {
-          throw new Error(genData.error || 'Erro na geração IA de anúncios.');
-        }
 
         // 3. Save to database
         const newListId = 'list_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
@@ -1550,13 +1507,15 @@ export default function App() {
         };
 
         // Save to Firestore Database
-        const cleanedListing = JSON.parse(JSON.stringify(newListing));
+        const cleanedListing = stripUndefined(newListing);
         await setDoc(doc(db, 'listings', newListId), cleanedListing);
 
         // Update local state incrementally
-        currentSavedListings = [newListing, ...currentSavedListings];
+        currentSavedListings = [cleanedListing, ...currentSavedListings];
         setSavedListings(currentSavedListings);
-        localStorage.setItem('valdir_shopee_listings', JSON.stringify(currentSavedListings));
+        try {
+          localStorage.setItem('valdir_shopee_listings', JSON.stringify(currentSavedListings));
+        } catch {}
 
         // Mark as completed
         setBatchItems(prev =>
@@ -1598,13 +1557,12 @@ export default function App() {
 
     setIsSavingListing(true);
     setIsSavedSuccess(false);
+    setError(null);
 
-    // Get the exact user-defined store price
     const userStorePrice = (pricing.mode === 'direct' || !pricing.mode)
       ? (pricing.directPrice !== undefined && pricing.directPrice !== null && pricing.directPrice > 0 ? pricing.directPrice : pricing.basePriceBrl)
       : calculateShopeePrice(pricing);
 
-    // Ensure pricing config itself has the correct basePriceBrl and directPrice matching the store price
     const finalPricing: PricingConfig = {
       ...pricing,
       basePriceBrl: userStorePrice,
@@ -1612,63 +1570,27 @@ export default function App() {
       mode: pricing.mode || 'direct'
     };
 
-    const cleanDrawer = drawer ? drawer.trim().replace(/^\[?loc[\s:-]*/i, '').replace(/\]$/, '').trim() : '';
-    const locTag = cleanDrawer ? ` [${cleanDrawer}]` : '';
+    const generatedFallback = buildLocalMarketplaceAds({
+      release,
+      condition,
+      pricing: finalPricing,
+      drawer,
+      isGarimpo,
+      garimpoDetails: isGarimpo ? garimpoDetails : undefined
+    });
 
-    // Ensure we have valid Shopee and Mercado Livre listings strictly using the user's store price
-    let finalShopee = shopeeListing ? {
-      ...shopeeListing,
-      suggestedPrice: userStorePrice
-    } : null;
+    const finalShopee = shopeeListing
+      ? { ...shopeeListing, suggestedPrice: userStorePrice }
+      : generatedFallback.shopee;
 
-    let finalMl = mercadoLivreListing ? {
-      ...mercadoLivreListing,
-      suggestedPrice: userStorePrice
-    } : null;
+    const finalMl = mercadoLivreListing
+      ? { ...mercadoLivreListing, suggestedPrice: userStorePrice }
+      : generatedFallback.mercadolivre;
 
-    if (!finalShopee) {
-      const fallbackDesc = [
-        cleanDrawer ? `📍 **Localização no Acervo:** [${cleanDrawer}]\n` : '',
-        `📷 **Observação importante:** fotos originais do produto\n`,
-        `🎵 **Álbum:** ${release.title}`,
-        `🎤 **Artista:** ${release.artist}`,
-        release.year ? `📅 **Ano:** ${release.year}` : '',
-        release.label ? `🏷️ **Selo:** ${release.label}` : '',
-        `\n🔍 **Estado de Conservação:**`,
-        `• Mídia: ${condition.mediaCondition} - ${condition.mediaDetails || ''}`,
-        `• Capa: ${condition.sleeveCondition} - ${condition.sleeveDetails || ''}`,
-        release.notes ? `\nℹ️ **Observações do Disco:**\n${release.notes}` : '',
-        `\n🧼 **Higienização:** Disco 100% higienizado profissionalmente com plásticos protetores novos inclusos.`
-      ].filter(Boolean).join('\n');
+    if (!shopeeListing) setShopeeListing(finalShopee);
+    if (!mercadoLivreListing) setMercadoLivreListing(finalMl);
 
-      finalShopee = {
-        title: `${release.artist} - ${release.title}${locTag}`.slice(0, 120),
-        description: fallbackDesc,
-        suggestedPrice: userStorePrice,
-        hashtags: ['#vinil', '#discodevinil', '#lp', '#valdir_discos']
-      };
-      setShopeeListing(finalShopee);
-    }
-
-    if (!finalMl) {
-      const mlDrawerSuffix = cleanDrawer ? ` [${cleanDrawer}]` : '';
-      const prefix = 'Vinil LP ';
-      const maxMlLen = 60;
-      let baseMl = `${release.artist} - ${release.title}`;
-      const avail = maxMlLen - prefix.length - mlDrawerSuffix.length;
-      if (baseMl.length > avail) {
-        baseMl = baseMl.slice(0, Math.max(10, avail - 3)) + '...';
-      }
-      finalMl = {
-        title: `${prefix}${baseMl}${mlDrawerSuffix}`.slice(0, 60),
-        description: finalShopee.description,
-        suggestedPrice: userStorePrice
-      };
-      setMercadoLivreListing(finalMl);
-    }
-
-    // Check if an existing listing is active or matches this title/artist
-    const existingListing = activeListingId 
+    const existingListing = activeListingId
       ? savedListings.find(l => l.id === activeListingId)
       : savedListings.find(l => l.release.title === release.title && l.release.artist === release.artist);
 
@@ -1677,16 +1599,41 @@ export default function App() {
 
     const barcode = existingListing?.barcode || `VD-${id.replace('list_', '').slice(-8)}`;
 
-    const newListing: SavedListing = {
+    // Ensure embedded base64 images don't exceed Firestore's 1MB document limit
+    let safeCustomImages = [...customImages];
+    let safeRelease = { ...release };
+    if (safeCustomImages.length > 0 && JSON.stringify(safeCustomImages).length > 750_000) {
+      const recompressed: string[] = [];
+      for (const imgStr of safeCustomImages.slice(0, 4)) {
+        if (imgStr.startsWith('data:')) {
+          try {
+            recompressed.push(await compressImage(imgStr, 700, 700, 0.65));
+          } catch {
+            recompressed.push(imgStr);
+          }
+        } else {
+          recompressed.push(imgStr);
+        }
+      }
+      safeCustomImages = recompressed;
+      setCustomImages(safeCustomImages);
+    }
+    if (safeRelease.coverImage?.startsWith('data:') && safeRelease.coverImage.length > 350_000) {
+      try {
+        safeRelease.coverImage = await compressImage(safeRelease.coverImage, 700, 700, 0.65);
+      } catch {}
+    }
+
+    const newListing: SavedListing = stripUndefined({
       id,
-      release,
+      release: safeRelease,
       condition,
       pricing: finalPricing,
       shopee: finalShopee,
       mercadolivre: finalMl || undefined,
       createdAt: existingListing ? existingListing.createdAt : new Date().toISOString(),
       drawer: drawer || undefined,
-      customImages: customImages.length > 0 ? customImages : undefined,
+      customImages: safeCustomImages.length > 0 ? safeCustomImages : undefined,
       status: isPersonal ? 'personal' : 'available',
       barcode,
       salesChannels: activeSalesChannels.length > 0 ? activeSalesChannels : ['physical_store', 'online_store', 'shopee', 'mercadolivre'],
@@ -1699,32 +1646,41 @@ export default function App() {
       isSpecialEdition: isSpecialEdition || undefined,
       isGatefold: isGatefold || undefined,
       specialEditionDetails: specialEditionDetails.trim() ? specialEditionDetails.trim() : undefined
-    };
+    });
 
-    // Optimistically update local state & storage first
     const updated = savedListings.some(l => l.id === id)
       ? savedListings.map(l => l.id === id ? newListing : l)
       : [newListing, ...savedListings];
 
     setSavedListings(updated);
-    localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
-
     try {
-      // Strip undefined values to prevent "Unsupported field value: undefined" in setDoc
-      const cleanedListing = JSON.parse(JSON.stringify(newListing));
+      localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
+    } catch (storageErr) {
+      console.warn('LocalStorage quota warning:', storageErr);
+    }
+
+    let cloudSynced = false;
+    try {
+      const cleanedListing = stripUndefined(newListing);
       await setDoc(doc(db, 'listings', id), cleanedListing);
-    } catch (err) {
+      cloudSynced = true;
+    } catch (err: any) {
       console.error('Erro ao salvar no Firestore:', err);
+      setError(`Salvo localmente, mas erro ao sincronizar na nuvem: ${err?.message || 'verifique o tamanho das fotos ou a conexão.'}`);
     } finally {
       setIsSavingListing(false);
       setIsSavedSuccess(true);
       const toastData = {
-        message: existingListing ? 'Anúncio Atualizado!' : 'Anúncio Salvo!',
+        message: cloudSynced
+          ? (existingListing ? 'Anúncio Atualizado!' : 'Anúncio Salvo Online!')
+          : 'Salvo Localmente (Pendente Nuvem)',
         title: `${release.artist} - ${release.title}`,
         id
       };
       setSaveToast(toastData);
-      setSuccessMsg(`✓ ${toastData.message}`);
+      if (cloudSynced) {
+        setSuccessMsg(`✓ ${toastData.message}`);
+      }
 
       setTimeout(() => {
         setIsSavedSuccess(false);
@@ -1815,21 +1771,26 @@ export default function App() {
     }
   };
 
-  // Update a listing in local state & Firestore (used for store management)
+  // Update or insert a listing in local state & Firestore (used for store management and new Lotes)
   const handleUpdateListing = async (updatedListing: SavedListing) => {
-    const updated = savedListings.map((l) => l.id === updatedListing.id ? updatedListing : l);
+    const cleanListing = stripUndefined(updatedListing);
+    const exists = savedListings.some((l) => l.id === cleanListing.id);
+    const updated = exists
+      ? savedListings.map((l) => l.id === cleanListing.id ? cleanListing : l)
+      : [cleanListing, ...savedListings];
     setSavedListings(updated);
-    localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
+    try {
+      localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
+    } catch {}
 
     setSaveToast({
-      message: 'Alterações Salvas!',
-      title: `${updatedListing.release.artist} - ${updatedListing.release.title}`,
-      id: updatedListing.id
+      message: exists ? 'Alterações Salvas!' : 'Item Cadastrado!',
+      title: `${cleanListing.release.artist} - ${cleanListing.release.title}`,
+      id: cleanListing.id
     });
 
     try {
-      const cleanedListing = JSON.parse(JSON.stringify(updatedListing));
-      await setDoc(doc(db, 'listings', updatedListing.id), cleanedListing);
+      await setDoc(doc(db, 'listings', cleanListing.id), cleanListing);
     } catch (err) {
       console.error('Erro ao atualizar no Firestore:', err);
       setError('Atualizado localmente, mas erro ao sincronizar com a nuvem.');
@@ -2116,7 +2077,12 @@ export default function App() {
         {/* Intranet Staff Login Gate Modal */}
         <IntranetAuthModal
           isOpen={isIntranetAuthModalOpen}
-          onClose={() => setIsIntranetAuthModalOpen(false)}
+          onClose={() => {
+            setIsIntranetAuthModalOpen(false);
+            if (!isStaff) {
+              setAppMode('storefront');
+            }
+          }}
           onSuccess={() => {
             setIsIntranetAuthModalOpen(false);
             setAppMode('intranet');
@@ -2720,7 +2686,8 @@ export default function App() {
             />
           ) : activeTab === 'custom_manual' ? (
             <ManualRegistrationForm
-              onComplete={({ release: newRel, condition: newCond, pricing: newPrice, drawer: newDraw, description: newDesc, coverImage: newCov, isGarimpo: newGarimpo, garimpoDetails: newGarimpoDetails, isOnlineExclusive: newExclusive, onlineExclusiveDetails: newExclusiveDetails, isDoubleAlbum: newDouble, isBoxSet: newBox, isSpecialEdition: newSpecial, isGatefold: newGate, specialEditionDetails: newSpecialDetails }) => {
+              onComplete={async ({ release: newRel, condition: newCond, pricing: newPrice, drawer: newDraw, description: newDesc, coverImage: newCov, isGarimpo: newGarimpo, garimpoDetails: newGarimpoDetails, isOnlineExclusive: newExclusive, onlineExclusiveDetails: newExclusiveDetails, isDoubleAlbum: newDouble, isBoxSet: newBox, isSpecialEdition: newSpecial, isGatefold: newGate, specialEditionDetails: newSpecialDetails }) => {
+                setError(null);
                 setRelease(newRel);
                 setCondition(newCond);
                 setPricing(newPrice);
@@ -2734,55 +2701,89 @@ export default function App() {
                 setIsSpecialEdition(Boolean(newSpecial));
                 setIsGatefold(Boolean(newGate));
                 setSpecialEditionDetails(newSpecialDetails || '');
-                if (newExclusive) {
-                  setActiveSalesChannels(['online_store']);
+                const chosenChannels: SalesChannel[] = newExclusive
+                  ? ['online_store']
+                  : ['physical_store', 'online_store', 'shopee', 'mercadolivre'];
+                setActiveSalesChannels(chosenChannels);
+
+                let finalCov = newCov;
+                if (finalCov && finalCov.startsWith('data:') && finalCov.length > 450_000) {
+                  try {
+                    finalCov = await compressImage(finalCov, 750, 750, 0.7);
+                  } catch {}
                 }
-                if (newCov) {
-                  setCustomImages([newCov]);
-                  setActiveCover(newCov);
+
+                if (finalCov) {
+                  setCustomImages([finalCov]);
+                  setActiveCover(finalCov);
                   setCoverSource('real');
+                  newRel.coverImage = finalCov;
+                } else {
+                  setCustomImages([]);
+                  setActiveCover(newRel.coverImage || '');
+                  setCoverSource('discogs');
                 }
+
                 const calcPrice = newPrice.directPrice || newPrice.basePriceBrl;
-                const cleanNewDraw = newDraw ? newDraw.trim().replace(/^\[?loc[\s:-]*/i, '').replace(/\]$/, '').trim() : '';
-                const locStr = cleanNewDraw ? ` [${cleanNewDraw}]` : '';
-                const initialDesc = [
-                  cleanNewDraw ? `📍 **Localização no Estoque:** [${cleanNewDraw}]\n` : '',
-                  `📷 **Observação importante:** fotos originais do produto\n`,
-                  `🎵 **Álbum:** ${newRel.title}`,
-                  `🎤 **Artista:** ${newRel.artist}`,
-                  newRel.year ? `📅 **Ano:** ${newRel.year}` : '',
-                  newRel.label ? `🏷️ **Selo:** ${newRel.label}` : '',
-                  `\n🔍 **Estado de Conservação:**`,
-                  `• Mídia: ${newCond.mediaCondition} - ${newCond.mediaDetails}`,
-                  `• Capa: ${newCond.sleeveCondition} - ${newCond.sleeveDetails}`,
-                  newGarimpo ? `\n🔥 **Sessão Garimpo & Oportunidades:** ${newGarimpoDetails || 'Preço promocional / Oportunidade para colecionadores'}` : '',
-                  newDesc ? `\nℹ️ **Observações do Disco:**\n${newDesc}` : '',
-                  `\n🧼 **Higienização:** Disco 100% higienizado profissionalmente com plásticos protetores novos inclusos.`
-                ].filter(Boolean).join('\n');
-
-                setShopeeListing({
-                  title: `${newRel.artist} - ${newRel.title}${locStr}`.slice(0, 120),
-                  description: initialDesc,
-                  suggestedPrice: calcPrice,
-                  hashtags: ['#vinil', '#discodevinil', '#lp', '#valdir_discos', ...(newGarimpo ? ['#garimpo', '#promocao'] : [])]
+                const generatedAds = buildLocalMarketplaceAds({
+                  release: { ...newRel, notes: newDesc || newRel.notes },
+                  condition: newCond,
+                  pricing: newPrice,
+                  drawer: newDraw,
+                  isGarimpo: Boolean(newGarimpo),
+                  garimpoDetails: newGarimpoDetails
                 });
 
-                const mlDrawerSuffix = cleanNewDraw ? ` [${cleanNewDraw}]` : '';
-                const maxMlLen = 60;
-                const prefix = 'Vinil LP ';
-                let baseMl = `${newRel.artist} - ${newRel.title}`;
-                const avail = maxMlLen - prefix.length - mlDrawerSuffix.length;
-                if (baseMl.length > avail) {
-                  baseMl = baseMl.slice(0, Math.max(10, avail - 3)) + '...';
+                setShopeeListing(generatedAds.shopee);
+                setMercadoLivreListing(generatedAds.mercadolivre);
+
+                // Immediately persist the manually registered item to local catalog + Firestore
+                const id = `list_${Date.now()}`;
+                const barcode = `VD-${id.replace('list_', '').slice(-8)}`;
+                const manualSavedListing: SavedListing = stripUndefined({
+                  id,
+                  release: newRel,
+                  condition: newCond,
+                  pricing: { ...newPrice, basePriceBrl: calcPrice, directPrice: calcPrice, mode: 'direct' },
+                  shopee: generatedAds.shopee,
+                  mercadolivre: generatedAds.mercadolivre,
+                  createdAt: new Date().toISOString(),
+                  drawer: newDraw || undefined,
+                  customImages: finalCov ? [finalCov] : undefined,
+                  status: 'available',
+                  barcode,
+                  salesChannels: chosenChannels,
+                  promoActive: newPrice.promoActive || undefined,
+                  discountPercent: newPrice.discountPercent,
+                  originalPrice: newPrice.originalPrice,
+                  promoBadge: newPrice.promoBadge,
+                  bonusDescription: newPrice.bonusDescription,
+                  isGarimpo: Boolean(newGarimpo) || undefined,
+                  garimpoDetails: newGarimpo ? newGarimpoDetails : undefined,
+                  isOnlineExclusive: Boolean(newExclusive) || undefined,
+                  onlineExclusiveDetails: newExclusive ? newExclusiveDetails : undefined,
+                  isDoubleAlbum: Boolean(newDouble) || undefined,
+                  isBoxSet: Boolean(newBox) || undefined,
+                  isSpecialEdition: Boolean(newSpecial) || undefined,
+                  isGatefold: Boolean(newGate) || undefined,
+                  specialEditionDetails: newSpecialDetails || undefined
+                });
+
+                setActiveListingId(id);
+                const updatedList = [manualSavedListing, ...savedListings];
+                setSavedListings(updatedList);
+                try {
+                  localStorage.setItem('valdir_shopee_listings', JSON.stringify(updatedList));
+                } catch {}
+
+                try {
+                  await setDoc(doc(db, 'listings', id), manualSavedListing);
+                  setIsSavedSuccess(true);
+                  setSuccessMsg(`✓ Disco "${newRel.artist} - ${newRel.title}" cadastrado e publicado online com sucesso!`);
+                } catch (saveErr: any) {
+                  console.error('Erro ao salvar disco manual no Firestore:', saveErr);
+                  setError(`Disco preparado no editor e salvo neste dispositivo, mas falhou ao enviar para a nuvem: ${saveErr?.message || 'verifique sua conexão'}`);
                 }
-
-                setMercadoLivreListing({
-                  title: `${prefix}${baseMl}${mlDrawerSuffix}`.slice(0, 60),
-                  description: initialDesc,
-                  suggestedPrice: calcPrice
-                });
-
-                setSuccessMsg(`Disco "${newRel.artist} - ${newRel.title}" cadastrado com sucesso!`);
               }}
             />
           ) : activeTab !== 'batch' ? (

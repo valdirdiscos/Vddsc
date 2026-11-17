@@ -166,6 +166,38 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Order date" }
       },
       "required": ["id", "orderNumber", "customerId", "customerName", "customerEmail", "items", "totalAmount", "deliveryType", "paymentMethod", "paymentStatus", "fulfillmentStatus", "createdAt"]
+    },
+    "DigitalAlbum": {
+      "title": "DigitalAlbum",
+      "description": "Hi-Res digital audio album available for purchase or preview on the storefront.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique digital album ID" },
+        "title": { "type": "string", "description": "Album title" },
+        "artist": { "type": "string", "description": "Artist name" },
+        "price": { "type": "number", "description": "Album price in BRL" }
+      },
+      "required": ["id", "title", "artist"]
+    },
+    "StorageProvider": {
+      "title": "StorageProvider",
+      "description": "Cloud storage configuration for digital album downloads.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Provider ID" },
+        "name": { "type": "string", "description": "Provider display name" },
+        "isDefault": { "type": "boolean", "description": "Whether provider is default" }
+      },
+      "required": ["id", "name"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global storefront configuration flags such as maintenanceMode.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean", "description": "Whether public storefront is in WhatsApp/maintenance mode" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      }
     }
   },
   "firestore": {
@@ -200,6 +232,18 @@
     "/online_orders/{orderId}": {
       "schema": "CustomerOnlineOrder",
       "description": "Collection of orders placed on the public storefront"
+    },
+    "/digital_albums/{albumId}": {
+      "schema": "DigitalAlbum",
+      "description": "Collection of Hi-Res digital albums for online download"
+    },
+    "/storage_providers/{providerId}": {
+      "schema": "StorageProvider",
+      "description": "Collection of cloud storage providers for digital files"
+    },
+    "/settings/{settingId}": {
+      "schema": "StoreSettings",
+      "description": "Global store configuration documents"
     }
   }
 }

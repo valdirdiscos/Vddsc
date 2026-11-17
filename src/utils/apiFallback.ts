@@ -1,0 +1,462 @@
+import {
+  DiscogsRelease,
+  ConditionSelection,
+  PricingConfig,
+  ShopeeListing,
+  MercadoLivreListing,
+  Track
+} from '../types';
+import {
+  getListingFormatInfo,
+  buildOptimizedTitle,
+  cleanDescriptionRedundancies,
+  isVariousArtistsAlbum,
+  cleanLocationCode
+} from './formatHelper';
+
+export const SHARED_API_BASE = 'https://ais-pre-luxxwujhvq6oypviuanbaa-89575650102.us-east1.run.app';
+
+export function getImageProxyUrl(src: string): string {
+  const base =
+    typeof window !== 'undefined' && !window.location.origin.includes('run.app')
+      ? SHARED_API_BASE
+      : '';
+  return `${base}/api/image-proxy?url=${encodeURIComponent(src)}`;
+}
+
+async function fetchJsonSafe(url: string, options?: RequestInit): Promise<{ ok: boolean; data: any; isJson: boolean }> {
+  try {
+    const res = await fetch(url, options);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) {
+      return { ok: false, data: null, isJson: false };
+    }
+    const data = await res.json();
+    return { ok: res.ok && data?.success !== false, data, isJson: true };
+  } catch {
+    return { ok: false, data: null, isJson: false };
+  }
+}
+
+async function tryApiEndpoints<T>(
+  path: string,
+  options?: RequestInit
+): Promise<{ ok: boolean; data: T | null }> {
+  const localAttempt = await fetchJsonSafe(path, options);
+  if (localAttempt.isJson && localAttempt.data) {
+    return { ok: localAttempt.ok, data: localAttempt.data as T };
+  }
+
+  // When running on static host (e.g. Netlify valdirdiscos.com.br), /api/* serves index.html.
+  // Try the shared backend service before client-side public API fallbacks.
+  if (typeof window !== 'undefined' && !window.location.origin.includes('run.app')) {
+    const remoteAttempt = await fetchJsonSafe(`${SHARED_API_BASE}${path}`, options);
+    if (remoteAttempt.isJson && remoteAttempt.data) {
+      return { ok: remoteAttempt.ok, data: remoteAttempt.data as T };
+    }
+  }
+
+  return { ok: false, data: localAttempt.isJson ? (localAttempt.data as T) : null };
+}
+
+function mapDiscogsReleasePayload(data: any): DiscogsRelease {
+  const artistsName =
+    data.artists?.map((a: any) => String(a.name || '').replace(/\s*\(\d+\)\s*$/g, '')).filter(Boolean).join(', ') ||
+    'Artista Desconhecido';
+  const labelsName = data.labels?.map((l: any) => l.name).filter(Boolean).join(', ') || 'Independente';
+  const catalogNo = data.labels?.map((l: any) => l.catno).filter(Boolean).join(', ') || 'N/A';
+
+  const tracklist: Track[] = (data.tracklist || []).map((t: any) => {
+    let trackArtist = '';
+    if (t.artists && Array.isArray(t.artists) && t.artists.length > 0) {
+      trackArtist = t.artists.map((a: any) => String(a.name || '').replace(/\s*\(\d+\)\s*$/g, '')).join(', ');
+    }
+    let cleanTitle = t.title || '';
+    if (!trackArtist && (cleanTitle.includes(' - ') || cleanTitle.includes(' – ') || cleanTitle.includes(' — '))) {
+      const parts = cleanTitle.split(/\s+[-–—]\s+/);
+      if (parts.length >= 2) {
+        trackArtist = parts[0].trim();
+        cleanTitle = parts.slice(1).join(' - ').trim();
+      }
+    }
+    return {
+      position: t.position || '',
+      title: cleanTitle || t.title || '',
+      duration: t.duration || '',
+      artist: trackArtist || undefined
+    };
+  });
+
+  const coverImage =
+    data.images?.[0]?.uri ||
+    data.images?.[0]?.resource_url ||
+    data.thumb ||
+    '';
+
+  return {
+    id: String(data.id || `discogs_${Date.now()}`),
+    title: data.title || 'Álbum',
+    artist: artistsName,
+    year: data.year ? String(data.year) : (data.released_year ? String(data.released_year) : ''),
+    label: labelsName,
+    catno: catalogNo,
+    country: data.country || 'Brasil',
+    genres: Array.isArray(data.genres) ? data.genres : [],
+    styles: Array.isArray(data.styles) ? data.styles : [],
+    formats: Array.isArray(data.formats)
+      ? data.formats.map((f: any) => ({
+          name: f.name || 'Vinyl',
+          qty: f.qty || '1',
+          descriptions: Array.isArray(f.descriptions) ? f.descriptions : []
+        }))
+      : [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+    tracklist,
+    coverImage,
+    notes: data.notes || '',
+    lowestPriceUsd: typeof data.lowest_price === 'number' ? data.lowest_price : undefined
+  };
+}
+
+export async function extractDiscogsResilient(payload: { url?: string; query?: string }): Promise<{
+  success: boolean;
+  release?: DiscogsRelease;
+  error?: string;
+}> {
+  const apiResult = await tryApiEndpoints<any>('/api/extract', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  if (apiResult.ok && apiResult.data?.release) {
+    return { success: true, release: apiResult.data.release };
+  }
+
+  // Client-side direct public Discogs API fallback (supports release URL, master URL, release ID)
+  if (payload.url) {
+    const releaseMatch = payload.url.match(/(?:release|releases)\/(\d+)/i);
+    const masterMatch = payload.url.match(/(?:master|masters)\/(\d+)/i);
+    const directIdMatch = payload.url.match(/^\s*(\d+)\s*$/);
+
+    let releaseId = releaseMatch?.[1] || directIdMatch?.[1] || '';
+
+    if (!releaseId && masterMatch?.[1]) {
+      try {
+        const masterRes = await fetch(`https://api.discogs.com/masters/${masterMatch[1]}`, {
+          headers: { Accept: 'application/json' }
+        });
+        if (masterRes.ok) {
+          const masterData = await masterRes.json();
+          if (masterData.main_release) {
+            releaseId = String(masterData.main_release);
+          }
+        }
+      } catch {}
+    }
+
+    if (releaseId) {
+      try {
+        const relRes = await fetch(`https://api.discogs.com/releases/${releaseId}`, {
+          headers: { Accept: 'application/json' }
+        });
+        if (relRes.ok) {
+          const relJson = await relRes.json();
+          return { success: true, release: mapDiscogsReleasePayload(relJson) };
+        }
+      } catch {}
+    }
+  }
+
+  // Client-side MusicBrainz search fallback for query searches when backend is unreachable
+  if (payload.query) {
+    try {
+      const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(payload.query)}&limit=1&fmt=json`;
+      const mbRes = await fetch(mbUrl, { headers: { Accept: 'application/json' } });
+      if (mbRes.ok) {
+        const mbJson = await mbRes.json();
+        const first = mbJson?.releases?.[0];
+        if (first) {
+          const artist =
+            first['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') ||
+            payload.query.split('-')[0]?.trim() ||
+            'Artista';
+          const title = first.title || payload.query.split('-').slice(1).join('-').trim() || payload.query;
+          const coverImage = first.id
+            ? `https://coverartarchive.org/release/${first.id}/front-500`
+            : '';
+          const release: DiscogsRelease = {
+            id: `mb_${first.id || Date.now()}`,
+            title,
+            artist,
+            year: first.date ? String(first.date).slice(0, 4) : '',
+            label: first['label-info']?.[0]?.label?.name || 'Independente',
+            catno: first['label-info']?.[0]?.['catalog-number'] || 'N/A',
+            country: first.country || 'Brasil',
+            genres: [],
+            styles: [],
+            formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+            tracklist: [],
+            coverImage,
+            notes: 'Metadados obtidos via catálogo MusicBrainz.'
+          };
+          return { success: true, release };
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    success: false,
+    error:
+      apiResult.data?.error ||
+      'Não foi possível extrair os metadados automaticamente. Use a aba "Cadastro Manual Direto" para cadastrar imediatamente.'
+  };
+}
+
+export function buildLocalMarketplaceAds(params: {
+  release: DiscogsRelease;
+  condition: ConditionSelection;
+  pricing: PricingConfig;
+  drawer?: string;
+  isGarimpo?: boolean;
+  garimpoDetails?: string;
+}): { shopee: ShopeeListing; mercadolivre: MercadoLivreListing } {
+  const { release, condition, pricing, drawer, isGarimpo, garimpoDetails } = params;
+  const formatInfo = getListingFormatInfo(release);
+  const cleanDrawer = cleanLocationCode(drawer);
+  const price =
+    pricing.mode === 'direct' || !pricing.mode
+      ? pricing.directPrice && pricing.directPrice > 0
+        ? pricing.directPrice
+        : pricing.basePriceBrl
+      : pricing.basePriceBrl;
+
+  const isOnlySleeve = condition.mediaCondition === 'SEM_DISCO';
+  const isOnlyMedia = condition.sleeveCondition === 'SEM_CAPA';
+  const isMint = condition.mediaCondition === 'M' || condition.sleeveCondition === 'SS';
+  const isVA = isVariousArtistsAlbum(release);
+
+  let featuredVaArtists = '';
+  if (isVA && Array.isArray(release.tracklist) && release.tracklist.length > 0) {
+    const uniqueArtists = Array.from(
+      new Set(
+        release.tracklist
+          .map(t => (t.artist || '').trim())
+          .filter(a => a && !/various|v[áa]rios|colet[âa]nea/i.test(a))
+      )
+    ).slice(0, 4);
+    if (uniqueArtists.length > 0) {
+      featuredVaArtists = uniqueArtists.join(', ');
+    }
+  }
+
+  const shopeeTitle = buildOptimizedTitle({
+    artist: isVA && featuredVaArtists ? featuredVaArtists : release.artist,
+    title: release.title,
+    formatType: formatInfo.type,
+    drawer: cleanDrawer,
+    platform: 'shopee',
+    isOnlySleeve,
+    isOnlyMedia,
+    isMint,
+    year: release.year
+  });
+
+  const mlTitle = buildOptimizedTitle({
+    artist: isVA && featuredVaArtists ? featuredVaArtists : release.artist,
+    title: release.title,
+    formatType: formatInfo.type,
+    drawer: cleanDrawer,
+    platform: 'mercadolivre',
+    isOnlySleeve,
+    isOnlyMedia,
+    isMint,
+    year: release.year
+  });
+
+  const trackLines = (release.tracklist || [])
+    .slice(0, 24)
+    .map(t => {
+      const pos = t.position ? `${t.position}. ` : '';
+      const art = t.artist ? `${t.artist} - ` : '';
+      const dur = t.duration ? ` (${t.duration})` : '';
+      return `${pos}${art}${t.title}${dur}`;
+    });
+
+  const rawDescription = [
+    cleanDrawer ? `📍 **[${cleanDrawer}]**\n` : '',
+    `📷 fotos originais do produto\n`,
+    `🎵 **Álbum:** ${release.title}`,
+    !isVA ? `🎤 **Artista:** ${release.artist}` : featuredVaArtists ? `🎤 **Artistas em Destaque:** ${featuredVaArtists}` : '',
+    release.year ? `📅 **Ano:** ${release.year}` : '',
+    release.label ? `🏷️ **Selo / Gravadora:** ${release.label}${release.catno && release.catno !== 'N/A' ? ` (${release.catno})` : ''}` : '',
+    `💿 **Formato:** ${formatInfo.fullLabel}`,
+    `\n🔍 **AVALIAÇÃO VISUAL PADRÃO INTERNACIONAL GOLDMINE (Sob Luz Forte):**`,
+    `• Mídia: ${condition.mediaCondition}${condition.mediaDetails ? ` — ${condition.mediaDetails}` : ''}`,
+    `• Capa: ${condition.sleeveCondition}${condition.sleeveDetails ? ` — ${condition.sleeveDetails}` : ''}`,
+    condition.hasInsert ? `• Encarte: ${condition.insertDetails || 'Incluso'}` : '',
+    isGarimpo ? `\n🔥 **Sessão Garimpo & Oportunidades:** ${garimpoDetails || 'Oportunidade especial para colecionadores.'}` : '',
+    trackLines.length > 0 ? `\n🎶 **Faixas do Disco:**\n${trackLines.join('\n')}` : '',
+    release.notes ? `\nℹ️ **Observações:**\n${release.notes}` : '',
+    `\n📦 **DIFERENCIAL DE ENVIO VALDIR DISCOS:**\n• Higienização profissional cuidadosa e avaliação visual criteriosa sob luz forte no padrão internacional Goldmine;\n• Plásticos protetores novos (interno e externo de alta micragem) inclusos;\n• Embalagem blindada reforçada sob medida com papelão duplo e plástico bolha extra para envio seguro.`
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const description = cleanDescriptionRedundancies(rawDescription);
+
+  const shopee: ShopeeListing = {
+    title: shopeeTitle,
+    description,
+    suggestedPrice: price,
+    hashtags: [
+      '#valdirdiscos',
+      '#vinil',
+      '#discodevinil',
+      '#colecionadores',
+      ...(isGarimpo ? ['#garimpo', '#promocao'] : [])
+    ]
+  };
+
+  const mercadolivre: MercadoLivreListing = {
+    title: mlTitle,
+    description,
+    suggestedPrice: price
+  };
+
+  return { shopee, mercadolivre };
+}
+
+export async function generateAllAdsResilient(payload: {
+  release: DiscogsRelease;
+  condition: ConditionSelection;
+  pricing: PricingConfig;
+  drawer?: string;
+  isGarimpo?: boolean;
+  garimpoDetails?: string;
+}): Promise<{ success: boolean; shopee: ShopeeListing; mercadolivre: MercadoLivreListing; fallback?: boolean }> {
+  const apiResult = await tryApiEndpoints<any>('/api/generate-all', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  if (apiResult.ok && apiResult.data?.shopee && apiResult.data?.mercadolivre) {
+    return {
+      success: true,
+      shopee: apiResult.data.shopee,
+      mercadolivre: apiResult.data.mercadolivre
+    };
+  }
+
+  const localAds = buildLocalMarketplaceAds(payload);
+  return {
+    success: true,
+    ...localAds,
+    fallback: true
+  };
+}
+
+export async function fetchArtistBioResilient(
+  artistName: string,
+  artistId?: string | number,
+  discogsOnly?: boolean
+): Promise<{
+  success: boolean;
+  bio: string | null;
+  realname?: string | null;
+  profileImage?: string | null;
+  artist?: string;
+}> {
+  if (!artistName || /various|v[áa]rios|colet[âa]nea/i.test(artistName)) {
+    return { success: true, bio: null };
+  }
+
+  const idQuery = artistId ? `&artistId=${encodeURIComponent(String(artistId))}` : '';
+  const discogsParam = discogsOnly ? '&discogsOnly=true' : '';
+  const path = `/api/artist-bio?artist=${encodeURIComponent(artistName.trim())}${idQuery}${discogsParam}`;
+
+  const apiResult = await tryApiEndpoints<any>(path);
+  if (apiResult.ok && apiResult.data) {
+    return {
+      success: true,
+      bio: apiResult.data.bio || null,
+      realname: apiResult.data.realname || null,
+      profileImage: apiResult.data.profileImage || null,
+      artist: apiResult.data.artist || artistName
+    };
+  }
+
+  // Fallback directly to Discogs public artist endpoint when artistId is known
+  if (artistId && /^\d+$/.test(String(artistId))) {
+    try {
+      const res = await fetch(`https://api.discogs.com/artists/${artistId}`, {
+        headers: { Accept: 'application/json' }
+      });
+      if (res.ok) {
+        const detail = await res.json();
+        const profile = String(detail.profile || '')
+          .replace(/\[a=([^\]]+)\]/g, '$1')
+          .replace(/\[url=[^\]]+\]([^\[]+)\[\/url\]/g, '$1')
+          .replace(/\[\/?(url|b|i|u|quote|s)\]/g, '')
+          .replace(/\[[almr]=?\d*\]/gi, '')
+          .trim();
+        return {
+          success: true,
+          bio: profile || null,
+          realname: detail.realname || null,
+          profileImage: detail.images?.[0]?.uri || null,
+          artist: detail.name || artistName
+        };
+      }
+    } catch {}
+  }
+
+  return { success: true, bio: null };
+}
+
+export async function enrichVaArtistsResilient(payload: {
+  albumTitle: string;
+  albumArtist: string;
+  tracklist: Track[];
+}): Promise<{ success: boolean; tracklist: Track[]; note?: string; error?: string }> {
+  const apiResult = await tryApiEndpoints<any>('/api/enrich-va-artists', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  if (apiResult.ok && Array.isArray(apiResult.data?.tracklist)) {
+    return {
+      success: true,
+      tracklist: apiResult.data.tracklist,
+      note: apiResult.data.note
+    };
+  }
+
+  const fallbackTracks = payload.tracklist.map((t) => {
+    let art = t.artist ? t.artist.trim() : '';
+    let title = t.title ? t.title.trim() : '';
+
+    if (!art && (title.includes(' - ') || title.includes(' – ') || title.includes(' — '))) {
+      const parts = title.split(/\s+[-–—]\s+/);
+      if (parts.length >= 2) {
+        art = parts[0].trim();
+        title = parts.slice(1).join(' - ').trim();
+      }
+    }
+
+    return {
+      position: t.position || '',
+      title: title || t.title,
+      artist: art || t.artist || '',
+      duration: t.duration || '03:30'
+    };
+  });
+
+  return {
+    success: true,
+    tracklist: fallbackTracks,
+    note: 'Faixas organizadas localmente no formato Artista - Música.'
+  };
+}

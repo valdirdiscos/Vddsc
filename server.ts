@@ -10,7 +10,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import dns from "dns";
 import { calculateCorreiosRates, estimatePackageSpecs, VALDIR_ORIGIN_CEP, VALDIR_ORIGIN_CITY, VALDIR_ORIGIN_STATE } from "./src/utils/correiosMatrix";
-import { cleanLocationCode, formatLocationTag, cleanTitleRedundancies, buildOptimizedTitle } from "./src/utils/formatHelper";
+import { cleanLocationCode, formatLocationTag, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies } from "./src/utils/formatHelper";
 
 // Force IPv4 first to prevent IPv6 DNS resolution connection hangs in container environments
 dns.setDefaultResultOrder("ipv4first");
@@ -774,7 +774,7 @@ function getImportTag(country?: string): string {
     descLines.push(`2. **Plásticos Novos:** Enviamos com plásticos protetores externos e internos novos de alta espessura (micragem), protegendo sua mídia contra poeira e riscos.`);
     descLines.push(`3. **Embalagem Blindada:** Embalamos sob medida em caixas de papelão super reforçadas e plástico bolha extra, garantindo que seu produto chegue intacto e perfeito em suas mãos.`);
 
-    const finalDescription = descLines.join("\n");
+    const finalDescription = cleanDescriptionRedundancies(descLines.join("\n"));
 
     const baseHashtags = ["#vinil", "#discodevinil", "#valdirdiscos", "#colecionadores", "#lps", "#discosraros", "#musicabrasileira"];
     if (artistName !== "Artista Desconhecido") {
@@ -1430,7 +1430,7 @@ Gere o anúncio estruturado estritamente em JSON contendo os seguintes campos:
         return cleaned.trim();
       };
 
-      const finalDescription = sanitizePersonalAndPlatforms(description);
+      const finalDescription = cleanDescriptionRedundancies(sanitizePersonalAndPlatforms(description));
 
       const resolvedPrice = (pricing.directPrice !== undefined && pricing.directPrice > 0)
         ? pricing.directPrice

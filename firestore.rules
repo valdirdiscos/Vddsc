@@ -65,10 +65,13 @@ service cloud.firestore {
       allow delete: if isSignedIn() ? isOperator() : true;
     }
 
-    // Customers (Clientes)
+    // Customers (Clientes CRM + Auto-registro da Loja Online)
     match /customers/{customerId} {
       allow read: if true;
-      allow create, update: if isSignedIn() ? isOperator() : true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'name', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 200;
       allow delete: if isSignedIn() ? isAdmin() : true;
     }
 
@@ -94,14 +97,48 @@ service cloud.firestore {
 
     // Customer Accounts (Contas e Logins dos Clientes do Site)
     match /customer_accounts/{accountId} {
-      allow read, create, update: if true;
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'email', 'name', 'createdAt'])
+        && request.resource.data.email is string
+        && request.resource.data.email.size() > 3
+        && request.resource.data.email.size() <= 200
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 200;
       allow delete: if isSignedIn() ? isAdmin() : true;
     }
 
     // Online Store Orders (Pedidos da Loja Virtual)
     match /online_orders/{orderId} {
-      allow read, create, update: if true;
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['id', 'orderNumber', 'items'])
+        && request.resource.data.items is list;
       allow delete: if isSignedIn() ? isAdmin() : true;
+    }
+
+    // Digital Albums (Álbuns Hi-Res)
+    match /digital_albums/{albumId} {
+      allow read: if true;
+      allow create, update: if isSignedIn() ? isStaff() : true;
+      allow delete: if isSignedIn() ? isOperator() : true;
+    }
+
+    // Cloud Storage Providers
+    match /storage_providers/{providerId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn() ? isAdmin() : true;
+    }
+
+    // Global Store Settings (Maintenance / Public Store Config)
+    match /settings/{settingId} {
+      allow read: if true;
+      allow create, update: if isSignedIn() ? isAdmin() : true;
+      allow delete: if false;
+    }
+
+    // Connectivity Healthcheck Document
+    match /test/{docId} {
+      allow read: if true;
     }
   }
 }

@@ -364,7 +364,7 @@ export function ValdirVirtualChat({
     }
 
     if (lower.includes('whatsapp') || lower.includes('zap') || lower.includes('contato') || lower.includes('real')) {
-      return `📱 **WhatsApp Direto do Valdir:**\n\nPara negociar lotes, pedir vídeos do disco tocando ou tirar dúvidas específicas, me chame no WhatsApp oficial: **(55) 98116-4666**!`;
+      return `📱 **WhatsApp Direto do Valdir:**\n\nPara negociar lotes, pedir fotos detalhadas ou tirar dúvidas específicas, me chame no WhatsApp oficial: **(55) 98116-4666**!`;
     }
 
     if (matches.length > 0) {

@@ -13,6 +13,7 @@ import {
   collection, 
   deleteDoc, 
   updateDoc,
+  stripUndefined,
   FirebaseUser 
 } from '../firebase';
 import { UserProfile, UserRole, RolePermissions } from '../types';
@@ -196,16 +197,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             localStorage.setItem('valdir_active_user', JSON.stringify(updatedProfile));
           } else {
             // New user registration in Firestore
-            const newProfile: UserProfile = {
+            const newProfile: UserProfile = stripUndefined({
               uid: user.uid,
               email: user.email || '',
               displayName: user.displayName || user.email?.split('@')[0] || 'Usuário',
               photoURL: user.photoURL || undefined,
-              role: isMaster ? 'admin' : 'operador',
+              role: isMaster ? 'admin' : 'visitante',
               isActive: true,
               createdAt: new Date().toISOString(),
               lastLoginAt: new Date().toISOString()
-            };
+            });
             await setDoc(userDocRef, newProfile);
             setCurrentUser(newProfile);
             localStorage.setItem('valdir_active_user', JSON.stringify(newProfile));
@@ -290,7 +291,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const saveUser = async (userData: Partial<UserProfile> & { email: string; displayName: string; role: UserRole }) => {
     const targetUid = userData.uid || `usr_${Date.now()}`;
-    const userToSave: UserProfile = {
+    const userToSave: UserProfile = stripUndefined({
       uid: targetUid,
       email: userData.email.trim(),
       displayName: userData.displayName.trim(),
@@ -299,7 +300,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isActive: userData.isActive !== false,
       createdAt: userData.createdAt || new Date().toISOString(),
       lastLoginAt: userData.lastLoginAt
-    };
+    });
 
     try {
       await setDoc(doc(db, 'users', targetUid), userToSave);

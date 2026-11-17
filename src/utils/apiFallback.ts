@@ -24,9 +24,27 @@ export function getImageProxyUrl(src: string): string {
   return `${base}/api/image-proxy?url=${encodeURIComponent(src)}`;
 }
 
-async function fetchJsonSafe(url: string, options?: RequestInit): Promise<{ ok: boolean; data: any; isJson: boolean }> {
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs = 7500
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, options);
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchJsonSafe(
+  url: string,
+  options?: RequestInit,
+  timeoutMs = 7500
+): Promise<{ ok: boolean; data: any; isJson: boolean }> {
+  try {
+    const res = await fetchWithTimeout(url, options, timeoutMs);
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!contentType.includes('application/json')) {
       return { ok: false, data: null, isJson: false };
@@ -40,17 +58,18 @@ async function fetchJsonSafe(url: string, options?: RequestInit): Promise<{ ok: 
 
 async function tryApiEndpoints<T>(
   path: string,
-  options?: RequestInit
+  options?: RequestInit,
+  timeoutMs = 7500
 ): Promise<{ ok: boolean; data: T | null }> {
-  const localAttempt = await fetchJsonSafe(path, options);
+  const localAttempt = await fetchJsonSafe(path, options, timeoutMs);
   if (localAttempt.isJson && localAttempt.data) {
     return { ok: localAttempt.ok, data: localAttempt.data as T };
   }
 
   // When running on static host (e.g. Netlify valdirdiscos.com.br), /api/* serves index.html.
-  // Try the shared backend service before client-side public API fallbacks.
+  // Probe shared backend briefly with a short timeout before falling back client-side.
   if (typeof window !== 'undefined' && !window.location.origin.includes('run.app')) {
-    const remoteAttempt = await fetchJsonSafe(`${SHARED_API_BASE}${path}`, options);
+    const remoteAttempt = await fetchJsonSafe(`${SHARED_API_BASE}${path}`, options, 3500);
     if (remoteAttempt.isJson && remoteAttempt.data) {
       return { ok: remoteAttempt.ok, data: remoteAttempt.data as T };
     }
@@ -126,7 +145,7 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  });
+  }, 8500);
 
   if (apiResult.ok && apiResult.data?.release) {
     return { success: true, release: apiResult.data.release };
@@ -142,9 +161,9 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
 
     if (!releaseId && masterMatch?.[1]) {
       try {
-        const masterRes = await fetch(`https://api.discogs.com/masters/${masterMatch[1]}`, {
+        const masterRes = await fetchWithTimeout(`https://api.discogs.com/masters/${masterMatch[1]}`, {
           headers: { Accept: 'application/json' }
-        });
+        }, 5500);
         if (masterRes.ok) {
           const masterData = await masterRes.json();
           if (masterData.main_release) {
@@ -156,9 +175,9 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
 
     if (releaseId) {
       try {
-        const relRes = await fetch(`https://api.discogs.com/releases/${releaseId}`, {
+        const relRes = await fetchWithTimeout(`https://api.discogs.com/releases/${releaseId}`, {
           headers: { Accept: 'application/json' }
-        });
+        }, 5500);
         if (relRes.ok) {
           const relJson = await relRes.json();
           return { success: true, release: mapDiscogsReleasePayload(relJson) };
@@ -171,7 +190,7 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
   if (payload.query) {
     try {
       const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(payload.query)}&limit=1&fmt=json`;
-      const mbRes = await fetch(mbUrl, { headers: { Accept: 'application/json' } });
+      const mbRes = await fetchWithTimeout(mbUrl, { headers: { Accept: 'application/json' } }, 5500);
       if (mbRes.ok) {
         const mbJson = await mbRes.json();
         const first = mbJson?.releases?.[0];
@@ -203,13 +222,36 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
         }
       }
     } catch {}
+
+    // Last-resort clean programmatic draft so query registration never fails
+    const parts = payload.query.split(/\s+[-–—]\s+/);
+    const artist = parts.length >= 2 ? parts[0].trim() : 'Artista';
+    const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : payload.query.trim();
+    return {
+      success: true,
+      release: {
+        id: `manual_${Date.now()}`,
+        title,
+        artist,
+        year: '',
+        label: 'Independente',
+        catno: 'N/A',
+        country: 'Brasil',
+        genres: ['Música'],
+        styles: [],
+        formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+        tracklist: [],
+        coverImage: '',
+        notes: 'Rascunho criado localmente para edição rápida.'
+      }
+    };
   }
 
   return {
     success: false,
     error:
       apiResult.data?.error ||
-      'Não foi possível extrair os metadados automaticamente. Use a aba "Cadastro Manual Direto" para cadastrar imediatamente.'
+      'Não foi possível extrair os metadados do link do Discogs. Tente usar o número ID da release ou a aba "Cadastro Manual Direto".'
   };
 }
 
@@ -339,7 +381,7 @@ export async function generateAllAdsResilient(payload: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  });
+  }, 6000);
 
   if (apiResult.ok && apiResult.data?.shopee && apiResult.data?.mercadolivre) {
     return {

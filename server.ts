@@ -38,25 +38,22 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 async function generateContentWithFallback(ai: GoogleGenAI, params: any): Promise<any> {
-  // Use gemini-3.8-flash as the primary, most reliable and high-capacity model per official @google/genai guidelines
-  let requestedModel = params.model || "gemini-3.8-flash";
+  let requestedModel = params.model || "gemini-2.5-flash";
   if (
     requestedModel.includes("1.5") ||
     requestedModel.includes("2.0") ||
+    requestedModel === "gemini-3.8-flash" ||
     requestedModel === "gemini-pro"
   ) {
-    requestedModel = "gemini-3.8-flash";
+    requestedModel = "gemini-2.5-flash";
   }
 
-  // Model chain: prioritize robust, high-availability models first, leaving high-demand lite models as last resort
   const baseOrder = [
-    "gemini-3.8-flash",
-    "gemini-flash-latest",
     "gemini-2.5-flash",
-    "gemini-3.1-flash-lite"
+    "gemini-3-flash-preview",
+    "gemini-flash-latest"
   ];
 
-  // If a specific valid model other than the congested 3.1-flash-lite was requested, prioritize it
   const modelsToTry: string[] = [];
   if (requestedModel && requestedModel !== "gemini-3.1-flash-lite") {
     modelsToTry.push(requestedModel);
@@ -69,7 +66,6 @@ async function generateContentWithFallback(ai: GoogleGenAI, params: any): Promis
 
   let lastError: any = null;
 
-  // Clean config with optional zero thinking budget for minimal latency
   const optimizedConfig = {
     ...(params.config || {}),
     thinkingConfig: params.config?.thinkingConfig || { thinkingBudget: 0 }
@@ -78,11 +74,16 @@ async function generateContentWithFallback(ai: GoogleGenAI, params: any): Promis
   for (const model of modelsToTry) {
     try {
       console.log(`Calling Gemini API using model ${model}...`);
-      const response = await ai.models.generateContent({
-        ...params,
-        model: model,
-        config: optimizedConfig
-      });
+      const response = await Promise.race([
+        ai.models.generateContent({
+          ...params,
+          model: model,
+          config: optimizedConfig
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Timeout model ${model}`)), 4500)
+        )
+      ]);
       return response;
     } catch (error: any) {
       lastError = error;
@@ -91,7 +92,6 @@ async function generateContentWithFallback(ai: GoogleGenAI, params: any): Promis
 
       console.warn(`Gemini call with model ${model} did not succeed (status ${errStatus}): ${error?.message || error}`);
 
-      // Stop immediately on absolute terminal errors (authentication or safety blocks)
       const isTerminalError = 
         errStatus === 401 || 
         errStatus === "401" ||
@@ -107,22 +107,6 @@ async function generateContentWithFallback(ai: GoogleGenAI, params: any): Promis
         throw error;
       }
 
-      // If temporary 503 high demand or 429 rate limit, pause briefly before next model failover
-      const isTransientOverload = 
-        errStatus === 503 || 
-        errStatus === "503" || 
-        errStatus === 429 || 
-        errStatus === "429" ||
-        errMsg.includes("503") ||
-        errMsg.includes("high demand") || 
-        errMsg.includes("unavailable");
-
-      if (isTransientOverload) {
-        console.warn(`Model ${model} is experiencing temporary high demand/overload. Seamlessly failing over to next model in pool...`);
-        await new Promise(r => setTimeout(r, 250));
-      }
-
-      // Immediately continue to next model in modelsToTry
       continue;
     }
   }
@@ -272,7 +256,7 @@ DIRETRIZES DE RECOMENDAÇÃO:
       } else if (lower.includes('onde') || lower.includes('endereco') || lower.includes('endereço') || lower.includes('cidade') || lower.includes('loja fisica') || lower.includes('santa maria')) {
         reply = "📍 **Nossa Loja Física:**\nA Valdir Discos fica em **Santa Maria - Rio Grande do Sul**. Atendemos colecionadores de todo o Brasil pela internet com envio expresso e seguro!";
       } else {
-        reply = `🎵 **Valdir Virtual:** Encontrei você procurando por "${message}". Dê uma olhada nos discos recomendados abaixo ou navegue pelo nosso catálogo de estilos. Se quiser um atendimento personalizado com vídeos do disco tocando, me chame no WhatsApp oficial!`;
+        reply = `🎵 **Valdir Virtual:** Encontrei você procurando por "${message}". Dê uma olhada nos discos recomendados abaixo ou navegue pelo nosso catálogo de estilos. Se quiser fotos detalhadas e informações da avaliação padrão Goldmine, me chame no WhatsApp oficial!`;
       }
 
       return res.json({ success: true, reply });
@@ -723,7 +707,7 @@ function getImportTag(country?: string): string {
     if (isMint) {
       descLines.push(`\n✨ **PRODUTO NOVO & LACRADO DE FÁBRICA!** Nunca reproduzido, perfeito para colecionadores mais exigentes.`);
     } else {
-      descLines.push(`\n✨ **PRODUTO REVISADO:** Garantia de uma ótima reprodução sem pulos ou travamentos.`);
+      descLines.push(`\n✨ **AVALIAÇÃO GOLDMINE:** Mídia avaliada visualmente sob luz forte, com higienização profissional cuidadosa e plásticos protetores novos.`);
     }
 
     descLines.push(`\n📷 *Fotos originais do produto.*`);
@@ -882,7 +866,7 @@ Se for uma coletânea (Various Artists / Vários Artistas), você DEVE obrigator
 
             const aiResponse = await Promise.race([
               generateContentWithFallback(ai, {
-                model: "gemini-3.8-flash",
+                model: "gemini-2.5-flash",
                 contents: aiPrompt,
                 config: {
                   responseMimeType: "application/json",
@@ -890,7 +874,7 @@ Se for uma coletânea (Various Artists / Vários Artistas), você DEVE obrigator
                 }
               }),
               new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error("Timeout IA")), 12000)
+                setTimeout(() => reject(new Error("Timeout IA")), 7000)
               )
             ]);
 
@@ -975,25 +959,30 @@ IMPORTANTE: Em álbuns VA, é estritamente obrigatório identificar também os a
 Para cada uma das faixas acima, identifique com precisão o ARTISTA OU BANDA original que interpreta essa música neste lançamento específico.
 Retorne um array JSON com a lista completa das faixas contendo os campos: position, title, artist.`;
 
-            const aiRes = await generateContentWithFallback(ai, {
-              model: "gemini-3.8-flash",
-              contents: aiPrompt,
-              config: {
-                responseMimeType: "application/json",
-                responseSchema: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      position: { type: Type.STRING },
-                      title: { type: Type.STRING },
-                      artist: { type: Type.STRING, description: "Nome do artista ou banda que canta esta faixa" }
-                    },
-                    required: ["position", "title", "artist"]
+            const aiRes = await Promise.race([
+              generateContentWithFallback(ai, {
+                model: "gemini-2.5-flash",
+                contents: aiPrompt,
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        position: { type: Type.STRING },
+                        title: { type: Type.STRING },
+                        artist: { type: Type.STRING, description: "Nome do artista ou banda que canta esta faixa" }
+                      },
+                      required: ["position", "title", "artist"]
+                    }
                   }
                 }
-              }
-            });
+              }),
+              new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error("Timeout VA enrich")), 4000)
+              )
+            ]);
 
             const parsedArtists: any[] = JSON.parse(aiRes.text.trim());
             if (Array.isArray(parsedArtists)) {
@@ -1057,7 +1046,7 @@ Gravadora original e número de catálogo devem ser os reais deste álbum cláss
 
           const response = await Promise.race([
             generateContentWithFallback(ai, {
-              model: "gemini-3.8-flash",
+              model: "gemini-2.5-flash",
               contents: prompt,
               config: {
                 responseMimeType: "application/json",
@@ -1065,7 +1054,7 @@ Gravadora original e número de catálogo devem ser os reais deste álbum cláss
               }
             }),
             new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error("Timeout IA")), 12000)
+              setTimeout(() => reject(new Error("Timeout IA")), 7000)
             )
           ]);
 
@@ -1261,7 +1250,7 @@ Gere o anúncio estruturado estritamente em JSON contendo os seguintes campos:
 
       const response = await Promise.race([
         generateContentWithFallback(ai, {
-          model: "gemini-3.8-flash",
+          model: "gemini-2.5-flash",
           contents: prompt + "\n\nRetorne estritamente o JSON com as chaves: titleShopee, titleMl, description, suggestedPrice, hashtags.",
           config: {
             responseMimeType: "application/json",
@@ -1269,7 +1258,7 @@ Gere o anúncio estruturado estritamente em JSON contendo os seguintes campos:
           }
         }),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Timeout IA")), 12000)
+          setTimeout(() => reject(new Error("Timeout IA")), 6500)
         )
       ]);
 

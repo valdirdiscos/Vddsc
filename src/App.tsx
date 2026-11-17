@@ -1225,13 +1225,25 @@ export default function App() {
         setSpecialEditionDetails(detectedPart.suggestedDetails);
       }
 
-      setSuccessMsg('Metadados extraídos com sucesso! Gerando anúncio...');
-      
-      // Auto-trigger Dual Ad Generation for an absolute magic experience
-      await autoGenerateAllAds(data.release, condition, pricing, drawer);
+      // Immediately unblock the extraction UI and show instant local ads
+      const userPrice = (pricing.mode === 'direct' || !pricing.mode)
+        ? (pricing.directPrice !== undefined && pricing.directPrice !== null && pricing.directPrice > 0 ? pricing.directPrice : pricing.basePriceBrl)
+        : calculateShopeePrice(pricing);
+      const instantAds = buildLocalMarketplaceAds({
+        release: data.release,
+        condition,
+        pricing: { ...pricing, basePriceBrl: userPrice, directPrice: userPrice },
+        drawer
+      });
+      setShopeeListing(instantAds.shopee);
+      setMercadoLivreListing(instantAds.mercadolivre);
+      setLoading(false);
+      setSuccessMsg('Metadados extraídos com sucesso! Você já pode revisar e salvar o anúncio.');
+
+      // Enhance ads via AI in the background without blocking the user
+      void autoGenerateAllAds(data.release, condition, pricing, drawer);
     } catch (err: any) {
       setError(err.message || 'Ocorreu um erro ao extrair os dados do disco.');
-    } finally {
       setLoading(false);
     }
   };
@@ -1256,15 +1268,13 @@ export default function App() {
         drawer: currentDrawer
       });
 
-      setShopeeListing(data.shopee);
-      setMercadoLivreListing(data.mercadolivre);
-      setSuccessMsg(
-        data.fallback
-          ? 'Anúncios Shopee e Mercado Livre gerados automaticamente!'
-          : 'Anúncios Shopee e Mercado Livre gerados com Inteligência Artificial!'
-      );
-    } catch (err: any) {
-      setError(`Metadados extraídos, mas a geração do anúncio falhou: ${err.message}`);
+      if (!data.fallback) {
+        setShopeeListing(data.shopee);
+        setMercadoLivreListing(data.mercadolivre);
+        setSuccessMsg('Anúncios Shopee e Mercado Livre aprimorados com Inteligência Artificial!');
+      }
+    } catch {
+      // Instant local ads are already loaded; keep working seamlessly
     } finally {
       setGeneratingAd(false);
     }
@@ -2794,8 +2804,8 @@ export default function App() {
                    <div className="flex flex-col sm:flex-row gap-2">
                      <input
                        id="discogs-url-input"
-                       type="url"
-                       placeholder="Ex: https://www.discogs.com/release/249504-The-Beatles-Abbey-Road"
+                       type="text"
+                       placeholder="Ex: https://www.discogs.com/release/249504 ou 249504"
                        value={discogsUrl}
                        onChange={(e) => setDiscogsUrl(e.target.value)}
                        disabled={loading}

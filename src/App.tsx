@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Disc, 
@@ -54,28 +54,27 @@ import {
   Zap,
   Package
 } from 'lucide-react';
-import { toPng } from 'html-to-image';
 
 import { DiscogsRelease, ConditionSelection, PricingConfig, SavedListing, ShopeeListing, MercadoLivreListing, Customer, DJPlaylist, SalesChannel, SavedLabel, CartItem, PhysicalSaleOrder, LabelFormatType, DigitalAlbumProduct, StorageProviderConfig } from './types';
 import { DIGITAL_ALBUM_PRODUCTS, DEFAULT_STORAGE_PROVIDERS } from './data/digitalMusicData';
-import { DigitalMusicManager } from './components/DigitalMusicManager';
-import { MarketplaceIntegrationHub } from './components/MarketplaceIntegrationHub';
-import { BarcodeQrScannerModal } from './components/BarcodeQrScannerModal';
-import { StoreOmnichannelManager } from './components/StoreOmnichannelManager';
-import { PhysicalStorePos } from './components/PhysicalStorePos';
-import { PosCartDrawer } from './components/PosCartDrawer';
-import { SavedLabelsManager } from './components/SavedLabelsManager';
-import { DiscQRCodeModal } from './components/DiscQRCodeModal';
-import { ThermalPrintModal } from './components/ThermalPrintModal';
-import { PublicStorefront } from './components/PublicStorefront';
-import { OnlineOrdersIntranetTab } from './components/OnlineOrdersIntranetTab';
 import { IntranetAuthModal } from './components/IntranetAuthModal';
-import { UnderConstructionPage } from './components/UnderConstructionPage';
 import { useCustomerAuth } from './context/CustomerAuthContext';
 import { getSalesChannelMeta } from './utils/qrcode';
 import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies } from './utils/formatHelper';
 import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds } from './utils/apiFallback';
 import { SEED_LISTINGS } from './data/seedListings';
+
+const DigitalMusicManager = lazy(() => import('./components/DigitalMusicManager').then(m => ({ default: m.DigitalMusicManager })));
+const MarketplaceIntegrationHub = lazy(() => import('./components/MarketplaceIntegrationHub').then(m => ({ default: m.MarketplaceIntegrationHub })));
+const BarcodeQrScannerModal = lazy(() => import('./components/BarcodeQrScannerModal').then(m => ({ default: m.BarcodeQrScannerModal })));
+const StoreOmnichannelManager = lazy(() => import('./components/StoreOmnichannelManager').then(m => ({ default: m.StoreOmnichannelManager })));
+const PhysicalStorePos = lazy(() => import('./components/PhysicalStorePos').then(m => ({ default: m.PhysicalStorePos })));
+const PosCartDrawer = lazy(() => import('./components/PosCartDrawer').then(m => ({ default: m.PosCartDrawer })));
+const DiscQRCodeModal = lazy(() => import('./components/DiscQRCodeModal').then(m => ({ default: m.DiscQRCodeModal })));
+const ThermalPrintModal = lazy(() => import('./components/ThermalPrintModal').then(m => ({ default: m.ThermalPrintModal })));
+const PublicStorefront = lazy(() => import('./components/PublicStorefront').then(m => ({ default: m.PublicStorefront })));
+const OnlineOrdersIntranetTab = lazy(() => import('./components/OnlineOrdersIntranetTab').then(m => ({ default: m.OnlineOrdersIntranetTab })));
+const UnderConstructionPage = lazy(() => import('./components/UnderConstructionPage').then(m => ({ default: m.UnderConstructionPage })));
 
 function isImportedCountry(country?: string): boolean {
   if (!country) return false;
@@ -117,19 +116,19 @@ function getImportTag(country?: string): string {
 }
 import { SleeveMediaConditionSelector } from './components/SleeveMediaConditionSelector';
 import { PricingCalculator } from './components/PricingCalculator';
-import { HistoryList } from './components/HistoryList';
 import { TracklistViewer } from './components/TracklistViewer';
 import { DiscDescriptionEditor } from './components/DiscDescriptionEditor';
-import { ManualRegistrationForm } from './components/ManualRegistrationForm';
-import { LoteRegistrationForm } from './components/LoteRegistrationForm';
-import { OrganizedCatalog } from './components/OrganizedCatalog';
-import { CustomersManager } from './components/CustomersManager';
-import { DjPlaylists } from './components/DjPlaylists';
 import { UserHeaderBadge } from './components/UserHeaderBadge';
-import { UserAccessManagerModal } from './components/UserAccessManagerModal';
 import { AdminPinOverrideModal } from './components/AdminPinOverrideModal';
-import { LogoUploadModal } from './components/LogoUploadModal';
 import { useLogos } from './hooks/useLogos';
+
+const ManualRegistrationForm = lazy(() => import('./components/ManualRegistrationForm').then(m => ({ default: m.ManualRegistrationForm })));
+const LoteRegistrationForm = lazy(() => import('./components/LoteRegistrationForm').then(m => ({ default: m.LoteRegistrationForm })));
+const OrganizedCatalog = lazy(() => import('./components/OrganizedCatalog').then(m => ({ default: m.OrganizedCatalog })));
+const CustomersManager = lazy(() => import('./components/CustomersManager').then(m => ({ default: m.CustomersManager })));
+const DjPlaylists = lazy(() => import('./components/DjPlaylists').then(m => ({ default: m.DjPlaylists })));
+const UserAccessManagerModal = lazy(() => import('./components/UserAccessManagerModal').then(m => ({ default: m.UserAccessManagerModal })));
+const LogoUploadModal = lazy(() => import('./components/LogoUploadModal').then(m => ({ default: m.LogoUploadModal })));
 import { useAuth, ROLE_LABELS } from './context/AuthContext';
 import { GOLDMINE_CONDITIONS, DEFAULT_PRICING } from './constants';
 import { db, collection, getDocs, setDoc, doc, deleteDoc, query, stripUndefined } from './firebase';
@@ -217,8 +216,9 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleUrlRoute);
   }, [isStaff]);
 
-  // Main Tab Navigation ('store_pos' = physical store real-time POS, 'online_orders' = website orders, 'marketplaces' = Shopee & Mercado Livre hub, 'digital_storage' = hi-res music & storage manager, 'announce' = create announcements, 'catalog' = organized database catalog, 'omnichannel' = sales channels, 'playlists' = dj sets, 'clients' = customer management)
-  const [mainTab, setMainTab] = useState<'store_pos' | 'online_orders' | 'marketplaces' | 'digital_storage' | 'announce' | 'catalog' | 'omnichannel' | 'playlists' | 'clients'>('store_pos');
+  // Main Tab Navigation (defaults to 'announce' for fastest daily extraction & listing)
+  const [mainTab, setMainTab] = useState<'store_pos' | 'online_orders' | 'marketplaces' | 'digital_storage' | 'announce' | 'catalog' | 'omnichannel' | 'playlists' | 'clients'>('announce');
+  const [showMoreTabs, setShowMoreTabs] = useState(false);
   const { customerOrders } = useCustomerAuth();
   const [salesOrders, setSalesOrders] = useState<PhysicalSaleOrder[]>([]);
 
@@ -241,59 +241,36 @@ export default function App() {
     }
   });
 
-  // Load and sync Digital Albums from Firestore
+  // Load Digital Albums & Storage Providers ONLY when needed (keeps initial boot fast)
   useEffect(() => {
-    const fetchDigital = async () => {
+    if (appMode !== 'intranet' || !isStaff || mainTab !== 'digital_storage') return;
+    let active = true;
+    const fetchDigitalData = async () => {
       try {
-        const q = query(collection(db, 'digital_albums'));
-        const snap = await getDocs(q);
+        const [albSnap, provSnap] = await Promise.all([
+          getDocs(query(collection(db, 'digital_albums'))),
+          getDocs(query(collection(db, 'storage_providers')))
+        ]);
+        if (!active) return;
         const fbAlbums: DigitalAlbumProduct[] = [];
-        snap.forEach((docSnap) => {
-          fbAlbums.push({ id: docSnap.id, ...docSnap.data() } as DigitalAlbumProduct);
-        });
-
+        albSnap.forEach((docSnap) => fbAlbums.push({ id: docSnap.id, ...docSnap.data() } as DigitalAlbumProduct));
         if (fbAlbums.length > 0) {
           setDigitalAlbums(fbAlbums);
-          localStorage.setItem('valdir_digital_albums_v1', JSON.stringify(fbAlbums));
-        } else {
-          for (const item of DIGITAL_ALBUM_PRODUCTS) {
-            const cleaned = JSON.parse(JSON.stringify(item));
-            await setDoc(doc(db, 'digital_albums', item.id), cleaned);
-          }
+          try { localStorage.setItem('valdir_digital_albums_v1', JSON.stringify(fbAlbums)); } catch {}
         }
-      } catch (err) {
-        console.warn('Aviso: Operando em modo cache local para álbuns digitais:', err);
-      }
-    };
-    fetchDigital();
-  }, []);
-
-  // Load and sync Storage Providers from Firestore
-  useEffect(() => {
-    const fetchProviders = async () => {
-      try {
-        const q = query(collection(db, 'storage_providers'));
-        const snap = await getDocs(q);
         const fbProviders: StorageProviderConfig[] = [];
-        snap.forEach((docSnap) => {
-          fbProviders.push({ id: docSnap.id, ...docSnap.data() } as StorageProviderConfig);
-        });
-
+        provSnap.forEach((docSnap) => fbProviders.push({ id: docSnap.id, ...docSnap.data() } as StorageProviderConfig));
         if (fbProviders.length > 0) {
           setStorageProviders(fbProviders);
-          localStorage.setItem('valdir_storage_providers_v1', JSON.stringify(fbProviders));
-        } else {
-          for (const prov of DEFAULT_STORAGE_PROVIDERS) {
-            const cleaned = JSON.parse(JSON.stringify(prov));
-            await setDoc(doc(db, 'storage_providers', prov.id), cleaned);
-          }
+          try { localStorage.setItem('valdir_storage_providers_v1', JSON.stringify(fbProviders)); } catch {}
         }
       } catch (err) {
-        console.warn('Aviso: Operando em modo cache local para provedores de storage:', err);
+        console.warn('Aviso: Operando em cache local para música digital:', err);
       }
     };
-    fetchProviders();
-  }, []);
+    fetchDigitalData();
+    return () => { active = false; };
+  }, [appMode, isStaff, mainTab]);
 
   const handleSaveDigitalAlbum = async (album: DigitalAlbumProduct) => {
     setDigitalAlbums(prev => {
@@ -549,38 +526,41 @@ export default function App() {
   // Saved listings state (loaded from local storage)
   const [savedListings, setSavedListings] = useState<SavedListing[]>([]);
 
-  // Busca e sincroniza a biografia oficial do artista via Discogs
+  // Busca biografia do artista apenas quando há artistId válido do Discogs (evita spam durante digitação)
   useEffect(() => {
     setIsBioExpanded(false);
     const artistName = release?.artist?.trim();
     const artistId = (release as any)?.artistId;
 
-    if (!artistName || /various|v[áa]rios|colet[âa]nea/i.test(artistName)) {
+    if (!artistName || !artistId || !/^\d+$/.test(String(artistId)) || /various|v[áa]rios|colet[âa]nea/i.test(artistName)) {
       setArtistBio(null);
       return;
     }
 
     let isMounted = true;
-    fetchArtistBioResilient(artistName, artistId, true)
-      .then((data) => {
-        if (isMounted) {
-          if (data && data.success && data.bio && typeof data.bio === 'string' && data.bio.trim() !== '') {
-            setArtistBio(data);
-          } else {
+    const timer = setTimeout(() => {
+      fetchArtistBioResilient(artistName, artistId, true)
+        .then((data) => {
+          if (isMounted) {
+            if (data && data.success && data.bio && typeof data.bio === 'string' && data.bio.trim() !== '') {
+              setArtistBio(data);
+            } else {
+              setArtistBio(null);
+            }
+          }
+        })
+        .catch(() => {
+          if (isMounted) {
             setArtistBio(null);
           }
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setArtistBio(null);
-        }
-      });
+        });
+    }, 350);
 
     return () => {
       isMounted = false;
+      clearTimeout(timer);
     };
-  }, [release?.artist, (release as any)?.artistId]);
+  }, [release?.id, (release as any)?.artistId]);
 
   // Load and sync saved listings on mount (from Firestore and LocalStorage fallback)
   useEffect(() => {
@@ -688,8 +668,9 @@ export default function App() {
     fetchListings();
   }, []);
 
-  // Load and sync customers from Firestore on mount
+  // Load Intranet-only customers when entering Intranet
   useEffect(() => {
+    if (appMode !== 'intranet' || !isStaff) return;
     const fetchCustomers = async () => {
       try {
         const q = query(collection(db, 'customers'));
@@ -701,13 +682,13 @@ export default function App() {
         fbCustomers.sort((a, b) => a.name.localeCompare(b.name));
         setCustomers(fbCustomers);
       } catch (err) {
-        console.warn('Aviso: Operando em modo cache local para clientes (Firestore offline/conectando):', err);
+        console.warn('Aviso: Operando em modo cache local para clientes:', err);
       }
     };
     fetchCustomers();
-  }, []);
+  }, [appMode, isStaff]);
 
-  // Load and sync DJ Playlists from Firestore/LocalStorage on mount
+  // Load DJ Playlists (local cache immediate, Firestore when Intranet or Storefront playlists needed)
   useEffect(() => {
     const fetchPlaylists = async () => {
       let localData: DJPlaylist[] = [];
@@ -717,9 +698,7 @@ export default function App() {
           localData = JSON.parse(stored);
           setPlaylists(localData);
         }
-      } catch (e) {
-        console.warn('Erro ao ler playlists locais:', e);
-      }
+      } catch {}
 
       try {
         const q = query(collection(db, 'playlists'));
@@ -732,15 +711,10 @@ export default function App() {
         if (fbPlaylists.length > 0) {
           fbPlaylists.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
           setPlaylists(fbPlaylists);
-          localStorage.setItem('valdir_dj_playlists_v1', JSON.stringify(fbPlaylists));
-        } else if (localData.length > 0) {
-          for (const item of localData) {
-            const cleaned = JSON.parse(JSON.stringify(item));
-            await setDoc(doc(db, 'playlists', item.id), cleaned);
-          }
+          try { localStorage.setItem('valdir_dj_playlists_v1', JSON.stringify(fbPlaylists)); } catch {}
         }
       } catch (err) {
-        console.warn('Aviso: Operando em modo cache local para playlists (Firestore offline/conectando):', err);
+        console.warn('Aviso: Operando em cache local para playlists:', err);
       }
     };
 
@@ -795,85 +769,47 @@ export default function App() {
     }
   };
 
-  // Load and sync Saved Labels from Firestore & LocalStorage
+  // Load Intranet-only Saved Labels & Sales Orders when entering Intranet
   useEffect(() => {
-    const fetchLabels = async () => {
-      let localLabels: SavedLabel[] = [];
+    if (appMode !== 'intranet' || !isStaff) return;
+    const fetchIntranetRecords = async () => {
       try {
-        const stored = localStorage.getItem('valdir_saved_labels_v1');
-        if (stored) {
-          localLabels = JSON.parse(stored);
-          setSavedLabels(localLabels);
-        }
-      } catch (e) {
-        console.warn('Erro lendo etiquetas locais:', e);
-      }
+        const storedLabels = localStorage.getItem('valdir_saved_labels_v1');
+        if (storedLabels) setSavedLabels(JSON.parse(storedLabels));
+      } catch {}
+      try {
+        const storedOrders = localStorage.getItem('valdir_sales_orders_v1');
+        if (storedOrders) setSalesOrders(JSON.parse(storedOrders));
+      } catch {}
 
       try {
-        const q = query(collection(db, 'saved_labels'));
-        const querySnapshot = await getDocs(q);
+        const [labelsSnap, ordersSnap] = await Promise.all([
+          getDocs(query(collection(db, 'saved_labels'))),
+          getDocs(query(collection(db, 'sales_orders')))
+        ]);
+
         const fbLabels: SavedLabel[] = [];
-        querySnapshot.forEach((docSnap) => {
-          fbLabels.push({ id: docSnap.id, ...docSnap.data() } as SavedLabel);
-        });
-
+        labelsSnap.forEach((docSnap) => fbLabels.push({ id: docSnap.id, ...docSnap.data() } as SavedLabel));
         if (fbLabels.length > 0) {
           fbLabels.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
           setSavedLabels(fbLabels);
-          localStorage.setItem('valdir_saved_labels_v1', JSON.stringify(fbLabels));
-        } else if (localLabels.length > 0) {
-          for (const lbl of localLabels) {
-            const cleaned = JSON.parse(JSON.stringify(lbl));
-            await setDoc(doc(db, 'saved_labels', lbl.id), cleaned);
-          }
+          try { localStorage.setItem('valdir_saved_labels_v1', JSON.stringify(fbLabels)); } catch {}
         }
-      } catch (err) {
-        console.warn('Aviso: Operando em modo cache local para etiquetas (Firestore offline/conectando):', err);
-      }
-    };
 
-    fetchLabels();
-  }, []);
-
-  // Load and sync sales orders from Firestore & LocalStorage on mount
-  useEffect(() => {
-    const fetchSalesOrders = async () => {
-      let localOrders: PhysicalSaleOrder[] = [];
-      try {
-        const stored = localStorage.getItem('valdir_sales_orders_v1');
-        if (stored) {
-          localOrders = JSON.parse(stored);
-          setSalesOrders(localOrders);
-        }
-      } catch (e) {
-        console.warn('Erro lendo pedidos locais:', e);
-      }
-
-      try {
-        const q = query(collection(db, 'sales_orders'));
-        const querySnapshot = await getDocs(q);
         const fbOrders: PhysicalSaleOrder[] = [];
-        querySnapshot.forEach((docSnap) => {
-          fbOrders.push({ id: docSnap.id, ...docSnap.data() } as PhysicalSaleOrder);
-        });
-
+        ordersSnap.forEach((docSnap) => fbOrders.push({ id: docSnap.id, ...docSnap.data() } as PhysicalSaleOrder));
         if (fbOrders.length > 0) {
           fbOrders.sort((a, b) => new Date(b.soldAt).getTime() - new Date(a.soldAt).getTime());
           setSalesOrders(fbOrders);
-          localStorage.setItem('valdir_sales_orders_v1', JSON.stringify(fbOrders));
-        } else if (localOrders.length > 0) {
-          for (const ord of localOrders) {
-            const cleaned = JSON.parse(JSON.stringify(ord));
-            await setDoc(doc(db, 'sales_orders', ord.id), cleaned);
-          }
+          try { localStorage.setItem('valdir_sales_orders_v1', JSON.stringify(fbOrders)); } catch {}
         }
       } catch (err) {
-        console.warn('Aviso: Operando em modo cache local para pedidos de venda (Firestore offline/conectando):', err);
+        console.warn('Aviso: Operando em modo cache local para etiquetas e pedidos:', err);
       }
     };
 
-    fetchSalesOrders();
-  }, []);
+    fetchIntranetRecords();
+  }, [appMode, isStaff]);
 
   // Save Cart to LocalStorage on change
   useEffect(() => {
@@ -1151,6 +1087,7 @@ export default function App() {
         throw new Error('Card do álbum não encontrado.');
       }
       
+      const { toPng } = await import('html-to-image');
       const dataUrl = await toPng(node, {
         cacheBust: true,
         style: {
@@ -1238,45 +1175,10 @@ export default function App() {
       setShopeeListing(instantAds.shopee);
       setMercadoLivreListing(instantAds.mercadolivre);
       setLoading(false);
-      setSuccessMsg('Metadados extraídos com sucesso! Você já pode revisar e salvar o anúncio.');
-
-      // Enhance ads via AI in the background without blocking the user
-      void autoGenerateAllAds(data.release, condition, pricing, drawer);
+      setSuccessMsg('Metadados extraídos rapidamente! Anúncios prontos para revisar e salvar.');
     } catch (err: any) {
       setError(err.message || 'Ocorreu um erro ao extrair os dados do disco.');
       setLoading(false);
-    }
-  };
-
-  // Helper for immediate auto-generation (unified Shopee and Mercado Livre call)
-  const autoGenerateAllAds = async (
-    currentRelease: DiscogsRelease,
-    currentCondition: ConditionSelection,
-    currentPricing: PricingConfig,
-    currentDrawer: string = drawer
-  ) => {
-    setGeneratingAd(true);
-    try {
-      const userPrice = (currentPricing.mode === 'direct' || !currentPricing.mode)
-        ? (currentPricing.directPrice !== undefined && currentPricing.directPrice !== null && currentPricing.directPrice > 0 ? currentPricing.directPrice : currentPricing.basePriceBrl)
-        : calculateShopeePrice(currentPricing);
-
-      const data = await generateAllAdsResilient({
-        release: currentRelease,
-        condition: currentCondition,
-        pricing: { ...currentPricing, basePriceBrl: userPrice, directPrice: userPrice },
-        drawer: currentDrawer
-      });
-
-      if (!data.fallback) {
-        setShopeeListing(data.shopee);
-        setMercadoLivreListing(data.mercadolivre);
-        setSuccessMsg('Anúncios Shopee e Mercado Livre aprimorados com Inteligência Artificial!');
-      }
-    } catch {
-      // Instant local ads are already loaded; keep working seamlessly
-    } finally {
-      setGeneratingAd(false);
     }
   };
 
@@ -1493,9 +1395,9 @@ export default function App() {
 
         const extractedRelease: DiscogsRelease = extractData.release;
 
-        // 2. Generate Ads
+        // 2. Generate Ads locally in 0ms (reliable, zero rate-limit delay)
         const shopeePrice = calculateShopeePrice(pricing);
-        const genData = await generateAllAdsResilient({
+        const genData = buildLocalMarketplaceAds({
           release: extractedRelease,
           condition: conditionPreset,
           pricing: { ...pricing, basePriceBrl: shopeePrice },
@@ -1552,8 +1454,8 @@ export default function App() {
         );
       }
 
-      // Self-throttling delay to prevent rate limiting (1.5 seconds)
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      // Brief delay to respect Discogs API rate limits
+      await new Promise(resolve => setTimeout(resolve, 750));
     }
 
     setIsProcessingBatch(false);
@@ -2012,7 +1914,7 @@ export default function App() {
   if (appMode === 'storefront' || !isStaff) {
     if (maintenanceMode && !previewStorefrontOverride) {
       return (
-        <>
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-slate-50"><Loader2 className="h-7 w-7 animate-spin text-amber-600" /></div>}>
           <UnderConstructionPage
             onOpenIntranet={(targetTab = 'announce') => {
               setMainTab(targetTab);
@@ -2027,7 +1929,6 @@ export default function App() {
             storeName="Valdir Discos"
           />
 
-          {/* Intranet Staff Login Gate Modal */}
           <IntranetAuthModal
             isOpen={isIntranetAuthModalOpen}
             onClose={() => setIsIntranetAuthModalOpen(false)}
@@ -2037,12 +1938,12 @@ export default function App() {
               setMainTab('announce');
             }}
           />
-        </>
+        </Suspense>
       );
     }
 
     return (
-      <>
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-white"><Loader2 className="h-7 w-7 animate-spin text-amber-600" /></div>}>
         {previewStorefrontOverride && (
           <div className="bg-amber-500 text-slate-950 px-4 py-2 text-xs font-black flex flex-wrap items-center justify-between sticky top-0 z-50 shadow-md gap-2">
             <span className="flex items-center gap-1.5">
@@ -2084,7 +1985,6 @@ export default function App() {
           currentUserRole={userRole}
         />
 
-        {/* Intranet Staff Login Gate Modal */}
         <IntranetAuthModal
           isOpen={isIntranetAuthModalOpen}
           onClose={() => {
@@ -2100,27 +2000,34 @@ export default function App() {
           }}
         />
 
-        {/* Modals & Access Dialogs */}
-        <LogoUploadModal
-          isOpen={isLogoUploadModalOpen}
-          onClose={() => setIsLogoUploadModalOpen(false)}
-        />
-        <DiscQRCodeModal
-          isOpen={qrModalOpen}
-          onClose={() => setQrModalOpen(false)}
-          listing={qrModalListing}
-          onSaveLabel={handleSaveLabel}
-        />
-        <ThermalPrintModal
-          isOpen={!!thermalPrintListing}
-          onClose={() => setThermalPrintListing(null)}
-          listing={thermalPrintListing}
-          onSaveLabel={handleSaveLabel}
-        />
-        <UserAccessManagerModal
-          isOpen={isAccessModalOpen}
-          onClose={() => setIsAccessModalOpen(false)}
-        />
+        {isLogoUploadModalOpen && (
+          <LogoUploadModal
+            isOpen={isLogoUploadModalOpen}
+            onClose={() => setIsLogoUploadModalOpen(false)}
+          />
+        )}
+        {qrModalOpen && (
+          <DiscQRCodeModal
+            isOpen={qrModalOpen}
+            onClose={() => setQrModalOpen(false)}
+            listing={qrModalListing}
+            onSaveLabel={handleSaveLabel}
+          />
+        )}
+        {!!thermalPrintListing && (
+          <ThermalPrintModal
+            isOpen={!!thermalPrintListing}
+            onClose={() => setThermalPrintListing(null)}
+            listing={thermalPrintListing}
+            onSaveLabel={handleSaveLabel}
+          />
+        )}
+        {isAccessModalOpen && (
+          <UserAccessManagerModal
+            isOpen={isAccessModalOpen}
+            onClose={() => setIsAccessModalOpen(false)}
+          />
+        )}
         <AdminPinOverrideModal
           isOpen={pinOverrideModal.isOpen}
           onClose={() => setPinOverrideModal(prev => ({ ...prev, isOpen: false }))}
@@ -2128,7 +2035,7 @@ export default function App() {
           actionTitle={pinOverrideModal.title}
           requiredRole={pinOverrideModal.requiredRole}
         />
-      </>
+      </Suspense>
     );
   }
 
@@ -2174,41 +2081,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Direct Cadastrar Discos Shortcut Button */}
-            <button
-              type="button"
-              onClick={() => setMainTab('announce')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer shadow-sm ${
-                mainTab === 'announce'
-                  ? 'bg-indigo-600 text-white shadow-indigo-200 ring-2 ring-indigo-400/30'
-                  : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
-              }`}
-              title="Acesso direto ao Cadastro de Produtos, Busca Discogs e Lotes"
-            >
-              <Sparkles className="h-4 w-4 text-amber-400" />
-              <span>Cadastrar Discos</span>
-            </button>
-
-            {/* Maintenance Mode / WhatsApp Direct Toggle */}
-            <button
-              type="button"
-              onClick={() => handleToggleMaintenanceMode(!maintenanceMode)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                maintenanceMode
-                  ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300 ring-2 ring-amber-400/30'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-              }`}
-              title={
-                maintenanceMode
-                  ? 'Modo Atendimento WhatsApp ATIVO no domínio público. Clique para reabrir a vitrine completa.'
-                  : 'Vitrine pública normal. Clique para ativar a página de atendimento WhatsApp no domínio.'
-              }
-            >
-              <span className={`w-2 h-2 rounded-full ${maintenanceMode ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'}`} />
-              <span className="hidden sm:inline">{maintenanceMode ? 'WhatsApp Ativo' : 'Loja Aberta'}</span>
-              <span className="sm:hidden">{maintenanceMode ? 'WhatsApp' : 'Loja'}</span>
-            </button>
-
             {/* View Online Store Button */}
             <button
               type="button"
@@ -2216,7 +2088,7 @@ export default function App() {
                 setPreviewStorefrontOverride(true);
                 setAppMode('storefront');
               }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-xs font-black text-amber-900 transition-all cursor-pointer shadow-xs"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-xs font-black text-amber-900 transition-all cursor-pointer shadow-xs"
               title="Visualizar a Loja Virtual Pública dos Clientes"
             >
               <Globe className="h-4 w-4 text-amber-700" />
@@ -2227,17 +2099,17 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsCartOpen(true)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer shadow-md ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-all cursor-pointer shadow-sm ${
                 cartItems.length > 0
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-200 ring-2 ring-emerald-400/40 animate-pulse'
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-200 ring-2 ring-emerald-400/40'
                   : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
               }`}
               title="Abrir Carrinho de Vendas Físicas / Balcão"
             >
               <ShoppingBag className="h-4 w-4" />
-              <span>Carrinho PDV</span>
+              <span className="hidden sm:inline">Carrinho PDV</span>
               {cartItems.length > 0 && (
-                <span className="bg-slate-950 text-emerald-400 text-[10px] px-2 py-0.5 rounded-full font-black ml-0.5">
+                <span className="bg-slate-950 text-emerald-400 text-[10px] px-1.5 py-0.5 rounded-full font-black">
                   {cartItems.length}
                 </span>
               )}
@@ -2247,19 +2119,18 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsScannerOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-md shadow-indigo-200 cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
               title="Abrir Leitor de Código de Barras / QR Code e Frente de Caixa (PDV)"
             >
               <Scan className="h-4 w-4" />
-              <span className="hidden sm:inline">Leitor & PDV</span>
-              <span className="sm:hidden">PDV</span>
+              <span className="hidden sm:inline">Leitor PDV</span>
             </button>
 
             {release && (
               <button
                 type="button"
                 onClick={handleResetWorkspace}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-600 transition-colors cursor-pointer"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Limpar
@@ -2273,16 +2144,6 @@ export default function App() {
               onOpenPinModal={() => setIsIntranetAuthModalOpen(true)}
               onOpenLogoUploadModal={() => setIsLogoUploadModalOpen(true)}
             />
-
-            <a
-              href="https://shopee.com.br"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-xs font-bold text-orange-600 transition-colors"
-            >
-              Shopee
-              <ExternalLink className="h-3 w-3" />
-            </a>
           </div>
         </header>
 
@@ -2330,158 +2191,159 @@ export default function App() {
           </div>
         )}
 
-        {/* Main Tab Navigation */}
-        <div className="flex bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto whitespace-nowrap gap-1" id="main-tabs-selector">
-          <button
-            type="button"
-            onClick={() => setMainTab('store_pos')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'store_pos'
-                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-200'
-                : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/60'
-            }`}
-          >
-            <Store className="h-4 w-4 text-emerald-300" />
-            <span>Loja Física (PDV)</span>
-            <span className="flex h-2 w-2 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('online_orders')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'online_orders'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <ShoppingBag className="h-4 w-4" />
-            Pedidos Site
-            {customerOrders.length > 0 && (
-              <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ml-1 ${
-                mainTab === 'online_orders' ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-900 border border-amber-200'
-              }`}>
-                {customerOrders.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('digital_storage')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'digital_storage'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <Cloud className="h-4 w-4 text-amber-400" />
-            Música Digital & Nuvem
-            {digitalAlbums.length > 0 && (
-              <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ml-1 ${
-                mainTab === 'digital_storage' ? 'bg-white text-indigo-700' : 'bg-slate-100 text-slate-600 border border-slate-200'
-              }`}>
-                {digitalAlbums.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('announce')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              mainTab === 'announce'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <Sparkles className="h-4 w-4" />
-            Anunciar / Extrair
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('catalog')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'catalog'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <Database className="h-4 w-4" />
-            Coleção / Estoque
-            {savedListings.length > 0 && (
-              <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ml-1 ${
-                mainTab === 'catalog' ? 'bg-white text-indigo-700' : 'bg-slate-100 text-slate-600 border border-slate-200'
-              }`}>
-                {savedListings.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('marketplaces')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'marketplaces'
-                ? 'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-slate-950 font-black shadow-md shadow-orange-200'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-orange-50/60'
-            }`}
-          >
-            <Zap className="h-4 w-4 text-amber-500" />
-            Shopee & Mercado Livre
-            <span className="px-1.5 py-0.5 text-[9px] font-black rounded-md ml-1 bg-amber-400 text-slate-950">
-              API
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('omnichannel')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              mainTab === 'omnichannel'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <Globe className="h-4 w-4" />
-            Canais / PDV
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('playlists')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'playlists'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <ListMusic className="h-4 w-4" />
-            Playlists / Sets
-            {playlists.length > 0 && (
-              <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ml-1 ${
-                mainTab === 'playlists' ? 'bg-white text-indigo-700' : 'bg-slate-100 text-slate-600 border border-slate-200'
-              }`}>
-                {playlists.length}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainTab('clients')}
-            className={`flex-1 py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer relative ${
-              mainTab === 'clients'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50/80'
-            }`}
-          >
-            <User className="h-4 w-4" />
-            Clientes
-            {customers.length > 0 && (
-              <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ml-1 ${
-                mainTab === 'clients' ? 'bg-white text-indigo-700' : 'bg-slate-100 text-slate-600 border border-slate-200'
-              }`}>
-                {customers.length}
-              </span>
-            )}
-          </button>
+        {/* Core Main Tab Navigation + Compact Extra Tools */}
+        <div className="space-y-2">
+          <div className="flex bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm overflow-x-auto whitespace-nowrap gap-1 items-center" id="main-tabs-selector">
+            <button
+              type="button"
+              onClick={() => { setMainTab('announce'); setShowMoreTabs(false); }}
+              className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mainTab === 'announce'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>Extrair / Cadastrar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setMainTab('catalog'); setShowMoreTabs(false); }}
+              className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mainTab === 'catalog'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <Database className="h-4 w-4" />
+              <span>Estoque</span>
+              {savedListings.length > 0 && (
+                <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ${
+                  mainTab === 'catalog' ? 'bg-white text-indigo-700' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                }`}>
+                  {savedListings.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setMainTab('store_pos'); setShowMoreTabs(false); }}
+              className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mainTab === 'store_pos'
+                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-200'
+                  : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50/60'
+              }`}
+            >
+              <Store className="h-4 w-4" />
+              <span>PDV Balcão</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setMainTab('online_orders'); setShowMoreTabs(false); }}
+              className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mainTab === 'online_orders'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span>Pedidos</span>
+              {customerOrders.length > 0 && (
+                <span className={`px-1.5 py-0.5 text-[9px] font-black rounded-md ${
+                  mainTab === 'online_orders' ? 'bg-amber-400 text-slate-900' : 'bg-amber-100 text-amber-900 border border-amber-200'
+                }`}>
+                  {customerOrders.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setMainTab('marketplaces'); setShowMoreTabs(false); }}
+              className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mainTab === 'marketplaces'
+                  ? 'bg-amber-500 text-slate-950 font-black shadow-md shadow-orange-200'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-orange-50/60'
+              }`}
+            >
+              <Zap className="h-4 w-4" />
+              <span>Shopee / ML</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setMainTab('clients'); setShowMoreTabs(false); }}
+              className={`flex-1 py-2.5 px-3.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                mainTab === 'clients'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-100'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+              }`}
+            >
+              <User className="h-4 w-4" />
+              <span>Clientes</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMoreTabs(prev => !prev)}
+              className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer shrink-0 border ${
+                showMoreTabs || mainTab === 'omnichannel' || mainTab === 'playlists' || mainTab === 'digital_storage'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+              title="Ferramentas extras: Canais, Playlists, Música Digital e Modo WhatsApp"
+            >
+              <span>Mais</span>
+              {showMoreTabs ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+
+          {showMoreTabs && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-2 flex flex-wrap items-center gap-2 shadow-sm">
+              <button
+                type="button"
+                onClick={() => { setMainTab('omnichannel'); setShowMoreTabs(false); }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                  mainTab === 'omnichannel' ? 'bg-indigo-600 text-white' : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" /> Canais / Omnichannel
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMainTab('playlists'); setShowMoreTabs(false); }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                  mainTab === 'playlists' ? 'bg-indigo-600 text-white' : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <ListMusic className="h-3.5 w-3.5" /> Playlists / Sets
+              </button>
+              <button
+                type="button"
+                onClick={() => { setMainTab('digital_storage'); setShowMoreTabs(false); }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                  mainTab === 'digital_storage' ? 'bg-indigo-600 text-white' : 'bg-slate-50 hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <Cloud className="h-3.5 w-3.5" /> Música Digital & Nuvem
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleMaintenanceMode(!maintenanceMode)}
+                className={`ml-auto px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
+                  maintenanceMode
+                    ? 'bg-amber-100 text-amber-900 border-amber-300'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${maintenanceMode ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                {maintenanceMode ? 'Modo WhatsApp Ativo' : 'Vitrine Aberta'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Global Notifications */}
@@ -2516,6 +2378,7 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        <Suspense fallback={<div className="py-12 flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-indigo-600" /></div>}>
         {mainTab === 'store_pos' ? (
           <PhysicalStorePos
             listings={savedListings}
@@ -4314,6 +4177,7 @@ export default function App() {
             onUpdateListing={handleUpdateListing}
           />
         )}
+        </Suspense>
 
         {/* Global Floating Save Confirmation Toast */}
         <AnimatePresence>
@@ -4387,69 +4251,77 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Dedicated QR Code Modal */}
-        <DiscQRCodeModal
-          isOpen={qrModalOpen}
-          onClose={() => setQrModalOpen(false)}
-          listing={qrModalListing}
-          onSaveLabel={handleSaveLabel}
-        />
+        <Suspense fallback={null}>
+          {qrModalOpen && (
+            <DiscQRCodeModal
+              isOpen={qrModalOpen}
+              onClose={() => setQrModalOpen(false)}
+              listing={qrModalListing}
+              onSaveLabel={handleSaveLabel}
+            />
+          )}
 
-        {/* Dedicated Thermal Ticket Print Modal */}
-        <ThermalPrintModal
-          isOpen={!!thermalPrintListing}
-          onClose={() => setThermalPrintListing(null)}
-          listing={thermalPrintListing}
-          onSaveLabel={handleSaveLabel}
-        />
+          {!!thermalPrintListing && (
+            <ThermalPrintModal
+              isOpen={!!thermalPrintListing}
+              onClose={() => setThermalPrintListing(null)}
+              listing={thermalPrintListing}
+              onSaveLabel={handleSaveLabel}
+            />
+          )}
 
-        {/* Dedicated Barcode/QR Code Scanner & Quick POS Modal */}
-        <BarcodeQrScannerModal
-          isOpen={isScannerOpen}
-          onClose={() => {
-            setIsScannerOpen(false);
-            setInitialScannerCode(undefined);
-          }}
-          listings={savedListings}
-          initialCode={initialScannerCode}
-          onSelectListing={(item) => {
-            handleSelectListing(item);
-            setMainTab('announce');
-          }}
-          onUpdateListing={handleUpdateListing}
-          customers={customers}
-          cartItems={cartItems}
-          onAddToCart={handleAddToCart}
-          onOpenCart={() => setIsCartOpen(true)}
-        />
+          {isScannerOpen && (
+            <BarcodeQrScannerModal
+              isOpen={isScannerOpen}
+              onClose={() => {
+                setIsScannerOpen(false);
+                setInitialScannerCode(undefined);
+              }}
+              listings={savedListings}
+              initialCode={initialScannerCode}
+              onSelectListing={(item) => {
+                handleSelectListing(item);
+                setMainTab('announce');
+              }}
+              onUpdateListing={handleUpdateListing}
+              customers={customers}
+              cartItems={cartItems}
+              onAddToCart={handleAddToCart}
+              onOpenCart={() => setIsCartOpen(true)}
+            />
+          )}
 
-        {/* POS Cart Drawer for Physical Counter Sales */}
-        <PosCartDrawer
-          isOpen={isCartOpen}
-          onClose={() => setIsCartOpen(false)}
-          cartItems={cartItems}
-          onRemoveItem={handleRemoveFromCart}
-          onUpdateDiscount={handleUpdateCartDiscount}
-          onClearCart={handleClearCart}
-          onCompleteSale={handleCompleteSale}
-          customers={customers}
-          onOpenScanner={() => {
-            setIsCartOpen(false);
-            setIsScannerOpen(true);
-          }}
-        />
+          {isCartOpen && (
+            <PosCartDrawer
+              isOpen={isCartOpen}
+              onClose={() => setIsCartOpen(false)}
+              cartItems={cartItems}
+              onRemoveItem={handleRemoveFromCart}
+              onUpdateDiscount={handleUpdateCartDiscount}
+              onClearCart={handleClearCart}
+              onCompleteSale={handleCompleteSale}
+              customers={customers}
+              onOpenScanner={() => {
+                setIsCartOpen(false);
+                setIsScannerOpen(true);
+              }}
+            />
+          )}
 
-        {/* Logo Upload Modal for Mobile */}
-        <LogoUploadModal
-          isOpen={isLogoUploadModalOpen}
-          onClose={() => setIsLogoUploadModalOpen(false)}
-        />
+          {isLogoUploadModalOpen && (
+            <LogoUploadModal
+              isOpen={isLogoUploadModalOpen}
+              onClose={() => setIsLogoUploadModalOpen(false)}
+            />
+          )}
 
-        {/* Security & Access Management Modal */}
-        <UserAccessManagerModal
-          isOpen={isAccessModalOpen}
-          onClose={() => setIsAccessModalOpen(false)}
-        />
+          {isAccessModalOpen && (
+            <UserAccessManagerModal
+              isOpen={isAccessModalOpen}
+              onClose={() => setIsAccessModalOpen(false)}
+            />
+          )}
+        </Suspense>
 
         {/* Admin PIN Override Modal for Restricted Operations */}
         <AdminPinOverrideModal

@@ -114,6 +114,61 @@ async function generateContentWithFallback(ai: GoogleGenAI, params: any): Promis
   throw lastError;
 }
 
+function safeParseJson(rawText: string): any {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const objStart = cleaned.indexOf('{');
+    const objEnd = cleaned.lastIndexOf('}');
+    const arrStart = cleaned.indexOf('[');
+    const arrEnd = cleaned.lastIndexOf(']');
+    if (arrStart !== -1 && (objStart === -1 || arrStart < objStart) && arrEnd > arrStart) {
+      return JSON.parse(cleaned.slice(arrStart, arrEnd + 1));
+    }
+    if (objStart !== -1 && objEnd > objStart) {
+      return JSON.parse(cleaned.slice(objStart, objEnd + 1));
+    }
+    throw new Error('JSON inválido retornado pela IA');
+  }
+}
+
+const RELEASE_CACHE_TTL_MS = 60 * 60 * 1000;
+const extractReleaseCache = new Map<string, { payload: any; ts: number }>();
+const masterToReleaseCache = new Map<string, string>();
+
+function getCachedRelease(key: string): any | null {
+  const hit = extractReleaseCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > RELEASE_CACHE_TTL_MS) {
+    extractReleaseCache.delete(key);
+    return null;
+  }
+  return hit.payload;
+}
+
+function setCachedRelease(key: string, payload: any): void {
+  if (extractReleaseCache.size > 400) {
+    const oldestKey = extractReleaseCache.keys().next().value;
+    if (oldestKey) extractReleaseCache.delete(oldestKey);
+  }
+  extractReleaseCache.set(key, { payload, ts: Date.now() });
+}
+
+function extractSlugHintFromDiscogsUrl(rawUrl: string): string {
+  try {
+    const match = rawUrl.match(/(?:release|master)s?\/\d+-([^/?#]+)/i);
+    if (!match?.[1]) return '';
+    return decodeURIComponent(match[1]).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  } catch {
+    return '';
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -785,55 +840,151 @@ function getImportTag(country?: string): string {
     };
   }
 
-  // Extract from Discogs Link or Manual Query
+  // Extract from Discogs Link or Manual Query (fast, cached, multi-tier zero-fail pipeline)
   app.post("/api/extract", async (req, res) => {
-    const { url, query } = req.body;
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
 
-    if (!url && !query) {
+    if (!rawUrl && !rawQuery) {
       return res.status(400).json({ error: "Por favor, envie um link do Discogs ou o nome de um álbum." });
     }
 
-    try {
-      if (url) {
-        // 1. Try to extract release ID
-        let releaseId = "";
+    const buildSlugFallbackRelease = (id: string, slugHint: string) => {
+      const parts = slugHint.split(/\s+[-–—]\s+/);
+      const words = slugHint.split(/\s+/).filter(Boolean);
+      const artist = parts.length >= 2
+        ? parts[0].trim()
+        : (words.length >= 3 ? words.slice(0, 2).join(' ') : (words[0] || 'Artista'));
+      const title = parts.length >= 2
+        ? parts.slice(1).join(' - ').trim()
+        : (words.length >= 3 ? words.slice(2).join(' ') : (slugHint || `Edição Discogs #${id}`));
+      return {
+        id,
+        title,
+        artist,
+        label: 'Independente',
+        catno: 'N/A',
+        year: '',
+        country: 'Brasil',
+        genres: [],
+        styles: [],
+        tracklist: [],
+        formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+        coverImage: '',
+        notes: 'Discogs momentaneamente congestionado — pré-preenchido pelo link para edição rápida.',
+        isManual: true
+      };
+    };
 
-        const releaseMatch = url.match(/(?:release|releases)\/(\d+)/i);
-        const masterMatch = url.match(/(?:master|masters)\/(\d+)/i);
+    const fetchMusicBrainzRelease = async (searchText: string, overrideId?: string) => {
+      try {
+        const mbRes = await fetch(
+          `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(searchText)}&limit=1&fmt=json`,
+          {
+            headers: {
+              'User-Agent': 'ValdirDiscosExtractor/2.0 (contact@valdirdiscos.com.br)',
+              'Accept': 'application/json'
+            },
+            signal: AbortSignal.timeout(3500)
+          }
+        );
+        if (!mbRes.ok) return null;
+        const mbJson: any = await mbRes.json();
+        const first = mbJson?.releases?.[0];
+        if (!first) return null;
+        const artist = first['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || 'Artista';
+        const title = first.title || searchText;
+        return {
+          id: overrideId || `mb_${first.id || Date.now()}`,
+          title,
+          artist,
+          label: first['label-info']?.[0]?.label?.name || 'Independente',
+          catno: first['label-info']?.[0]?.['catalog-number'] || 'N/A',
+          year: first.date ? String(first.date).slice(0, 4) : '',
+          country: first.country || 'Brasil',
+          genres: [],
+          styles: [],
+          tracklist: [],
+          formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+          coverImage: first.id ? `https://coverartarchive.org/release/${first.id}/front-500` : '',
+          notes: 'Metadados obtidos via catálogo MusicBrainz.'
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    try {
+      let url = rawUrl;
+      let query = rawQuery;
+
+      // Support pasting release/master tokens or accidentally typing album name into URL box
+      let releaseId = '';
+      let masterId = '';
+      if (url) {
+        const releaseMatch = url.match(/(?:release|releases)\/(\d+)/i) || url.match(/^\s*\[?r(\d+)\]?\s*$/i);
+        const masterMatch = url.match(/(?:master|masters)\/(\d+)/i) || url.match(/^\s*\[?m(\d+)\]?\s*$/i);
         const directIdMatch = url.match(/^\s*(\d+)\s*$/);
 
         if (releaseMatch) {
           releaseId = releaseMatch[1];
         } else if (masterMatch) {
-          const masterId = masterMatch[1];
-          // Fetch master to get main release
-          try {
-            const masterRes = await fetch(`https://api.discogs.com/masters/${masterId}`, {
-              headers: { 
-                'User-Agent': 'ValdirDiscosShopeeExtractor/2.0 (+https://valdirdiscos.com; contact@valdirdiscos.com)',
-                'Accept': 'application/json',
-                ...(process.env.DISCOGS_TOKEN ? { 'Authorization': `Discogs token=${process.env.DISCOGS_TOKEN}` } : {})
-              },
-              signal: AbortSignal.timeout(5000)
-            });
-            if (masterRes.ok) {
-              const masterData: any = await masterRes.json();
-              if (masterData.main_release) {
-                releaseId = String(masterData.main_release);
-              }
-            }
-          } catch (mErr: any) {
-            console.warn("Could not fetch Discogs master in time, falling back:", mErr?.message);
-          }
+          masterId = masterMatch[1];
         } else if (directIdMatch) {
           releaseId = directIdMatch[1];
+        } else if (!/^https?:\/\//i.test(url) && !/discogs\.com/i.test(url)) {
+          // User typed Artist - Album in URL tab: route cleanly as manual query
+          query = url;
+          url = '';
+        }
+      }
+
+      if (url) {
+        if (!releaseId && masterId) {
+          const cachedMasterRel = masterToReleaseCache.get(masterId);
+          if (cachedMasterRel) {
+            releaseId = cachedMasterRel;
+          } else {
+            try {
+              const masterRes = await fetch(`https://api.discogs.com/masters/${masterId}`, {
+                headers: {
+                  'User-Agent': 'ValdirDiscosShopeeExtractor/2.0 (+https://valdirdiscos.com; contact@valdirdiscos.com)',
+                  'Accept': 'application/json',
+                  ...(process.env.DISCOGS_TOKEN ? { 'Authorization': `Discogs token=${process.env.DISCOGS_TOKEN}` } : {})
+                },
+                signal: AbortSignal.timeout(4000)
+              });
+              if (masterRes.ok) {
+                const masterData: any = await masterRes.json();
+                if (masterData.main_release) {
+                  releaseId = String(masterData.main_release);
+                  masterToReleaseCache.set(masterId, releaseId);
+                }
+              }
+            } catch (mErr: any) {
+              console.warn("Discogs master lookup timed out:", mErr?.message);
+            }
+          }
+        }
+
+        if (!releaseId && masterId) {
+          releaseId = masterId;
         }
 
         if (!releaseId) {
-          throw new Error("Não conseguimos identificar um ID de lançamento válido na URL. Certifique-se de que é um link de Release do Discogs (ex: discogs.com/release/XXXXX).");
+          return res.status(400).json({
+            error: "Não conseguimos identificar o ID da Release no link. Cole a URL completa (discogs.com/release/XXXXX) ou apenas o número ID."
+          });
         }
 
-        // Fetch release from Discogs API with 6-second timeout
+        // 1. Instant Cache Hit (<1ms)
+        const cacheKey = `rel:${releaseId}`;
+        const cachedPayload = getCachedRelease(cacheKey);
+        if (cachedPayload) {
+          return res.json({ success: true, release: cachedPayload, cached: true });
+        }
+
+        // 2. Fast Discogs API Fetch (4.5s timeout)
         const releaseUrl = `https://api.discogs.com/releases/${releaseId}`;
         let discogsResponse: Response | null = null;
         try {
@@ -843,206 +994,164 @@ function getImportTag(country?: string): string {
               'Accept': 'application/json',
               ...(process.env.DISCOGS_TOKEN ? { 'Authorization': `Discogs token=${process.env.DISCOGS_TOKEN}` } : {})
             },
-            signal: AbortSignal.timeout(5000)
+            signal: AbortSignal.timeout(4500)
           });
         } catch (fetchErr: any) {
-          console.warn(`Discogs API fetch timed out or network error (${fetchErr?.message}). Proceeding directly to AI reconstruction.`);
+          console.warn(`Discogs API fetch error (${fetchErr?.message}). Using fallback pipeline.`);
         }
 
-        let data: any;
-        if (!discogsResponse || !discogsResponse.ok) {
-          const statusDesc = discogsResponse ? `${discogsResponse.status}` : 'Timeout / Indisponível';
-          console.warn(`Discogs API returned status ${statusDesc}. Attempting AI-driven reconstruction fallback...`);
-          try {
-            const ai = getGeminiClient();
-            const aiPrompt = `O usuário forneceu o link do Discogs: "${url}" (ID do Lançamento: ${releaseId}).
-Como a API oficial do Discogs está indisponível para o nosso servidor (${statusDesc}), atue como o banco de dados oficial do Discogs e pesquise/reconstrua os detalhes técnicos REAIS deste lançamento específico com precisão máxima.
-Retorne os dados formatados perfeitamente como JSON de acordo com a estrutura do Discogs para podermos listá-lo.
+        if (discogsResponse && discogsResponse.ok) {
+          const data: any = await discogsResponse.json();
+          const artistsName = data.artists?.map((a: any) => String(a.name || '').replace(/\s*\(\d+\)\s*$/g, '')).filter(Boolean).join(", ") || "Artista Desconhecido";
+          const labelsName = data.labels?.map((l: any) => l.name).filter(Boolean).join(", ") || "N/A";
+          const catalogNo = data.labels?.map((l: any) => l.catno).filter(Boolean).join(", ") || "N/A";
 
-ATENÇÃO COM A ACENTUAÇÃO EM PORTUGUÊS: É obrigatório utilizar a acentuação gramatical correta e completa da língua portuguesa em todos os textos (incluindo cedilhas 'ç', tils '~', acentos agudos e circunflexos, como 'coleção', 'reprodução', 'álbum', 'música', 'canção', 'não'). Nunca remova acentos nem reduza o texto para formato sem acentos (ASCII puro).
+          const tracklist = (data.tracklist || []).map((t: any) => {
+            let trackArtist = "";
+            if (t.artists && Array.isArray(t.artists) && t.artists.length > 0) {
+              trackArtist = t.artists.map((a: any) => String(a.name || '').replace(/\s*\(\d+\)\s*$/g, '')).filter(Boolean).join(", ");
+            }
+            if (!trackArtist && t.extraartists && Array.isArray(t.extraartists)) {
+              const vocalOrPerformer = t.extraartists.filter((ea: any) => /vocal|featuring|feat|performer|lead|singer/i.test(ea.role || ''));
+              if (vocalOrPerformer.length > 0) {
+                trackArtist = vocalOrPerformer.map((ea: any) => String(ea.name || '').replace(/\s*\(\d+\)\s*$/g, '')).filter(Boolean).join(", ");
+              }
+            }
+            let cleanTitle = t.title || "";
+            if (!trackArtist && (cleanTitle.includes(" - ") || cleanTitle.includes(" – ") || cleanTitle.includes(" — "))) {
+              const parts = cleanTitle.split(/\s+[-–—]\s+/);
+              if (parts.length >= 2) {
+                trackArtist = parts[0].trim();
+                cleanTitle = parts.slice(1).join(" - ").trim();
+              }
+            }
 
-Importante: Identifique o artista, título, gravadora, catalog no, ano e faixas reais desse lançamento ${releaseId}. A tracklist deve conter as faixas REAIS do disco em ordem correta. Se for LP, divida em Lado A (A1, A2...) e Lado B (B1, B2...), se for CD posicione sequencialmente (1, 2, 3...). Inclua estimativas de duração válidas (MM:SS).
-Se for uma coletânea (Various Artists / Vários Artistas), você DEVE obrigatoriamente preencher o campo "artist" de cada faixa da tracklist com o nome do artista correspondente da música.`;
-
-            const aiResponse = await Promise.race([
-              generateContentWithFallback(ai, {
-                model: "gemini-2.5-flash",
-                contents: aiPrompt,
-                config: {
-                  responseMimeType: "application/json",
-                  thinkingConfig: { thinkingBudget: 0 }
-                }
-              }),
-              new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error("Timeout IA")), 7000)
-              )
-            ]);
-
-            const cleanJson = aiResponse.text.trim();
-            const albumData = JSON.parse(cleanJson);
-
-            // Structure data to match expected Discogs fields
-            data = {
-              title: albumData.title,
-              artists: [{ name: albumData.artist }],
-              labels: [{ name: albumData.label, catno: albumData.catno }],
-              released_year: albumData.year,
-              country: albumData.country || "Brasil",
-              genres: albumData.genres,
-              styles: albumData.styles,
-              tracklist: albumData.tracklist.map((t: any) => ({
-                position: t.position,
-                title: t.title,
-                duration: t.duration,
-                artists: t.artist ? [{ name: t.artist }] : undefined
-              })),
-              formats: albumData.formats,
-              notes: albumData.notes + "\n\n(Reconstruído via Inteligência Artificial porque a API do Discogs estava indisponível.)",
-              lowest_price: albumData.lowestPriceUsd,
-              images: []
+            return {
+              position: t.position || "",
+              title: cleanTitle || t.title || "",
+              duration: t.duration || "",
+              artist: trackArtist || undefined
             };
-          } catch (aiErr) {
-            console.error("AI reconstruction failed:", aiErr);
-            const statusLabel = discogsResponse?.status ? `${discogsResponse.status}` : 'Indisponível/Timeout';
-            throw new Error(`O Discogs retornou um erro (${statusLabel}) e a reconstrução automática por IA também falhou. Verifique o link ou tente digitar na Pesquisa Manual.`);
-          }
-        } else {
-          data = await discogsResponse.json();
-        }
+          });
 
-        // Format data to fit DiscogsRelease format
-        const artistsName = data.artists?.map((a: any) => a.name.replace(/\s*\(\d+\)\s*$/g, '')).join(", ") || "Artista Desconhecido";
-        const labelsName = data.labels?.map((l: any) => l.name).join(", ") || "N/A";
-        const catalogNo = data.labels?.map((l: any) => l.catno).filter(Boolean).join(", ") || "N/A";
+          const formats = (data.formats || []).map((f: any) => ({
+            name: f.name || "",
+            qty: f.qty || "1",
+            descriptions: f.descriptions || []
+          }));
 
-        const isVaRelease = /various|v[áa]rios|varios|v\.?a\.?|v\/a|colet[âa]nea|compilation|soundtrack|trilha/i.test(artistsName) ||
-          data.formats?.some((f: any) => (f.descriptions || []).some((d: string) => /compilation|colet[âa]nea/i.test(d)));
+          const coverImage = data.images?.[0]?.resource_url || data.images?.[0]?.uri || "";
 
-        const tracklist = data.tracklist?.map((t: any) => {
-          let trackArtist = "";
-          if (t.artists && Array.isArray(t.artists) && t.artists.length > 0) {
-            trackArtist = t.artists.map((a: any) => a.name.replace(/\s*\(\d+\)\s*$/g, '')).join(", ");
-          }
-          if (!trackArtist && t.extraartists && Array.isArray(t.extraartists)) {
-            const vocalOrPerformer = t.extraartists.filter((ea: any) => /vocal|featuring|feat|performer|lead|singer/i.test(ea.role || ''));
-            if (vocalOrPerformer.length > 0) {
-              trackArtist = vocalOrPerformer.map((ea: any) => ea.name.replace(/\s*\(\d+\)\s*$/g, '')).join(", ");
-            }
-          }
-          let cleanTitle = t.title || "";
-          if (!trackArtist && (cleanTitle.includes(" - ") || cleanTitle.includes(" – ") || cleanTitle.includes(" — "))) {
-            const parts = cleanTitle.split(/\s+[-–—]\s+/);
-            if (parts.length >= 2) {
-              trackArtist = parts[0].trim();
-              cleanTitle = parts.slice(1).join(" - ").trim();
-            }
-          }
-
-          return {
-            position: t.position || "",
-            title: cleanTitle || t.title || "",
-            duration: t.duration || "",
-            artist: trackArtist || undefined
+          const payload = {
+            id: releaseId,
+            title: data.title || "Álbum Desconhecido",
+            artist: artistsName,
+            artistId: data.artists?.[0]?.id || undefined,
+            label: labelsName,
+            catno: catalogNo,
+            year: data.released_year || data.year || data.released || "N/A",
+            country: data.country || "Brasil",
+            genres: data.genres || [],
+            styles: data.styles || [],
+            tracklist,
+            formats,
+            coverImage,
+            notes: data.notes || "",
+            lowestPriceUsd: data.lowest_price || undefined
           };
-        }) || [];
 
-        // If it is a VA album and tracks are missing artists, automatically identify each artist
-        const missingTrackArtistsCount = tracklist.filter((t: any) => !t.artist).length;
-        if (isVaRelease && missingTrackArtistsCount > 0 && tracklist.length > 0) {
-          try {
-            const ai = getGeminiClient();
-            const aiPrompt = `O álbum "${data.title}" (${artistsName}, ano ${data.released_year || data.year || ''}) é um álbum coletânea / VA (Various Artists / Vários Artistas).
-A lista de faixas deste álbum é a seguinte:
-${tracklist.map((t: any) => `${t.position || ''}: "${t.title}"`).join('\n')}
-
-IMPORTANTE: Em álbuns VA, é estritamente obrigatório identificar também os artistas e não só as músicas na lista.
-Para cada uma das faixas acima, identifique com precisão o ARTISTA OU BANDA original que interpreta essa música neste lançamento específico.
-Retorne um array JSON com a lista completa das faixas contendo os campos: position, title, artist.`;
-
-            const aiRes = await Promise.race([
-              generateContentWithFallback(ai, {
-                model: "gemini-2.5-flash",
-                contents: aiPrompt,
-                config: {
-                  responseMimeType: "application/json",
-                  responseSchema: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        position: { type: Type.STRING },
-                        title: { type: Type.STRING },
-                        artist: { type: Type.STRING, description: "Nome do artista ou banda que canta esta faixa" }
-                      },
-                      required: ["position", "title", "artist"]
-                    }
-                  }
-                }
-              }),
-              new Promise<never>((_, reject) =>
-                setTimeout(() => reject(new Error("Timeout VA enrich")), 4000)
-              )
-            ]);
-
-            const parsedArtists: any[] = JSON.parse(aiRes.text.trim());
-            if (Array.isArray(parsedArtists)) {
-              tracklist.forEach((t: any, idx: number) => {
-                if (!t.artist) {
-                  const match = parsedArtists.find((pa: any) => 
-                    (pa.position && pa.position === t.position) || 
-                    (pa.title && pa.title.toLowerCase() === t.title.toLowerCase())
-                  ) || parsedArtists[idx];
-                  if (match && match.artist && !/various|v[áa]rios/i.test(match.artist)) {
-                    t.artist = match.artist.trim();
-                  }
-                }
-              });
-            }
-          } catch (enrichErr) {
-            console.warn("Could not enrich VA track artists via Gemini in Discogs extract:", enrichErr);
-          }
+          setCachedRelease(cacheKey, payload);
+          return res.json({ success: true, release: payload });
         }
 
-        const formats = data.formats?.map((f: any) => ({
-          name: f.name || "",
-          qty: f.qty || "1",
-          descriptions: f.descriptions || []
-        })) || [];
+        // 3. Discogs API failed/rate-limited (429/403/timeout): fallback cleanly
+        const statusDesc = discogsResponse ? `${discogsResponse.status}` : 'Timeout';
+        const slugHint = extractSlugHintFromDiscogsUrl(url);
+        console.warn(`Discogs API unavailable (${statusDesc}) for ${releaseId}. Slug hint: "${slugHint}"`);
 
-        const coverImage = data.images?.[0]?.resource_url || data.images?.[0]?.uri || "";
-
-        const payload = {
-          id: releaseId,
-          title: data.title || "Álbum Desconhecido",
-          artist: artistsName,
-          artistId: data.artists?.[0]?.id || undefined,
-          label: labelsName,
-          catno: catalogNo,
-          year: data.released_year || data.year || data.released || "N/A",
-          country: data.country || "Brasil",
-          genres: data.genres || [],
-          styles: data.styles || [],
-          tracklist,
-          formats,
-          coverImage,
-          notes: data.notes || "",
-          lowestPriceUsd: data.lowest_price || undefined
-        };
-
-        return res.json({ success: true, release: payload });
-      } else {
-        // 2. Manual query using Gemini search & reconstruction with safety programmatic fallback
+        // 3a. Try Gemini reconstruction (4.5s max)
         try {
           const ai = getGeminiClient();
-          const prompt = `O usuário deseja vender o seguinte álbum de música na Shopee Brasil: "${query}".
-Como ele não forneceu um link do Discogs, atue como o banco de dados oficial do Discogs e pesquise/reconstrua os detalhes técnicos REAIS deste álbum com precisão factual máxima.
-Retorne os dados formatados perfeitamente como JSON de acordo com a estrutura do Discogs para podermos listá-lo.
+          const aiPrompt = `Extraia os metadados reais deste lançamento do Discogs: URL="${url}", ID=${releaseId}${slugHint ? `, Dica="${slugHint}"` : ''}.
+Retorne estritamente JSON válido com as chaves:
+{"title":"","artist":"","label":"","catno":"","year":"","country":"Brasil","genres":[],"styles":[],"formats":[{"name":"Vinyl","qty":"1","descriptions":["LP","Album"]}],"tracklist":[{"position":"A1","title":"","duration":"03:30","artist":""}],"notes":""}
+Use acentuação correta em português.`;
 
-ATENÇÃO COM A ACENTUAÇÃO EM PORTUGUÊS: É obrigatório utilizar a acentuação gramatical correta e completa da língua portuguesa em todos os textos (incluindo cedilhas 'ç', tils '~', acentos agudos e circunflexos, como 'coleção', 'reprodução', 'álbum', 'música', 'canção', 'não'). Nunca remova acentos nem reduza o texto para formato sem acentos (ASCII puro).
+          const aiResponse = await Promise.race([
+            generateContentWithFallback(ai, {
+              model: "gemini-2.5-flash",
+              contents: aiPrompt,
+              config: {
+                responseMimeType: "application/json",
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            }),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timeout IA")), 4500))
+          ]);
 
-Importante: O ano de lançamento deve ser o ano original do álbum. A tracklist deve conter as faixas REAIS do disco em ordem correta, se for LP divida em Lado A (A1, A2...) e Lado B (B1, B2...), se for CD posicione sequencialmente (1, 2, 3...). Inclua estimativas de duração válidas (MM:SS).
-Se for uma coletânea (Various Artists / Vários Artistas), você DEVE obrigatoriamente preencher o campo "artist" de cada faixa da tracklist com o nome do artista correspondente da música.
-Gravadora original e número de catálogo devem ser os reais deste álbum clássico ou os mais comuns.`;
+          const albumData = safeParseJson(aiResponse.text);
+          const safeTracklist = Array.isArray(albumData.tracklist)
+            ? albumData.tracklist.map((t: any) => ({
+                position: t.position || "",
+                title: t.title || "",
+                duration: t.duration || "",
+                artist: t.artist || undefined
+              }))
+            : [];
+
+          const payload = {
+            id: releaseId,
+            title: albumData.title || slugHint || `Edição Discogs #${releaseId}`,
+            artist: albumData.artist || "Artista",
+            label: albumData.label || "N/A",
+            catno: albumData.catno || "N/A",
+            year: albumData.year ? String(albumData.year) : "",
+            country: albumData.country || "Brasil",
+            genres: Array.isArray(albumData.genres) ? albumData.genres : [],
+            styles: Array.isArray(albumData.styles) ? albumData.styles : [],
+            tracklist: safeTracklist,
+            formats: Array.isArray(albumData.formats) && albumData.formats.length > 0
+              ? albumData.formats
+              : [{ name: "Vinyl", qty: "1", descriptions: ["LP", "Album"] }],
+            coverImage: "",
+            notes: (albumData.notes ? `${albumData.notes}\n\n` : "") + `(Reconstruído via IA porque o Discogs retornou ${statusDesc})`,
+            isManual: true
+          };
+          setCachedRelease(cacheKey, payload);
+          return res.json({ success: true, release: payload });
+        } catch (aiErr: any) {
+          console.warn("AI reconstruction fallback skipped:", aiErr?.message);
+        }
+
+        // 3b. Try MusicBrainz with slug hint if available
+        if (slugHint) {
+          const mbPayload = await fetchMusicBrainzRelease(slugHint, releaseId);
+          if (mbPayload) {
+            setCachedRelease(cacheKey, mbPayload);
+            return res.json({ success: true, release: mbPayload });
+          }
+          // 3c. Never fail when we have a URL slug — return instant editable draft
+          const slugDraft = buildSlugFallbackRelease(releaseId, slugHint);
+          return res.json({ success: true, release: slugDraft });
+        }
+
+        return res.status(502).json({
+          error: `Discogs temporariamente indisponível (${statusDesc}). Cole o link completo com o nome do álbum ou use a Pesquisa por Nome.`
+        });
+      } else {
+        // Manual Query Mode (cached -> Gemini -> MusicBrainz -> local programmatic draft)
+        const queryKey = `q:${query.toLowerCase()}`;
+        const cachedQueryPayload = getCachedRelease(queryKey);
+        if (cachedQueryPayload) {
+          return res.json({ success: true, release: cachedQueryPayload, cached: true });
+        }
+
+        try {
+          const ai = getGeminiClient();
+          const prompt = `Reconstrua os metadados técnicos reais do álbum: "${query}".
+Retorne estritamente JSON válido com as chaves:
+{"title":"","artist":"","label":"","catno":"","year":"","country":"Brasil","genres":[],"styles":[],"formats":[{"name":"Vinyl","qty":"1","descriptions":["LP","Album"]}],"tracklist":[{"position":"A1","title":"","duration":"03:30","artist":""}],"notes":""}
+Para LPs use A1, A2... B1, B2... Para coletâneas preencha "artist" em cada faixa. Use acentuação correta em português.`;
 
           const response = await Promise.race([
             generateContentWithFallback(ai, {
@@ -1053,23 +1162,44 @@ Gravadora original e número de catálogo devem ser os reais deste álbum cláss
                 thinkingConfig: { thinkingBudget: 0 }
               }
             }),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error("Timeout IA")), 7000)
-            )
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timeout IA")), 4500))
           ]);
 
-          const cleanJson = response.text.trim();
-          const albumData = JSON.parse(cleanJson);
+          const albumData = safeParseJson(response.text);
+          const normalized = {
+            id: "manual_" + Date.now(),
+            title: albumData.title || query,
+            artist: albumData.artist || "Artista",
+            label: albumData.label || "Independente",
+            catno: albumData.catno || "N/A",
+            year: albumData.year ? String(albumData.year) : "",
+            country: albumData.country || "Brasil",
+            genres: Array.isArray(albumData.genres) ? albumData.genres : [],
+            styles: Array.isArray(albumData.styles) ? albumData.styles : [],
+            tracklist: Array.isArray(albumData.tracklist) ? albumData.tracklist : [],
+            formats: Array.isArray(albumData.formats) && albumData.formats.length > 0
+              ? albumData.formats
+              : [{ name: "Vinyl", qty: "1", descriptions: ["LP", "Album"] }],
+            coverImage: "",
+            notes: albumData.notes || "",
+            isManual: true
+          };
 
-          albumData.id = "manual_" + Date.now();
-          albumData.coverImage = ""; // Manual items don't have standard cover images
-          albumData.isManual = true;
-
-          return res.json({ success: true, release: albumData });
-        } catch (geminiErr) {
-          console.warn("Gemini extract failed, falling back to programmatic extraction:", geminiErr);
+          setCachedRelease(queryKey, normalized);
+          return res.json({ success: true, release: normalized });
+        } catch (geminiErr: any) {
+          console.warn("Gemini query failed, trying MusicBrainz / local fallback:", geminiErr?.message);
+          const mbPayload = await fetchMusicBrainzRelease(query);
+          if (mbPayload) {
+            setCachedRelease(queryKey, mbPayload);
+            return res.json({ success: true, release: mbPayload });
+          }
           const fallbackData = generateManualProgrammaticExtract(query);
-          return res.json({ success: true, release: fallbackData, note: "Serviço de IA instável ou sobrecarregado. Dados básicos criados localmente com sucesso!" });
+          return res.json({
+            success: true,
+            release: fallbackData,
+            note: "Rascunho criado rapidamente para edição direta."
+          });
         }
       }
     } catch (error: any) {
@@ -1262,8 +1392,7 @@ Gere o anúncio estruturado estritamente em JSON contendo os seguintes campos:
         )
       ]);
 
-      const cleanJson = response.text.trim();
-      const rawListing = JSON.parse(cleanJson);
+      const rawListing = safeParseJson(response.text);
 
       // Post-process Shopee title
       let titleShopee = rawListing.titleShopee || "";
@@ -1481,28 +1610,32 @@ Retorne um JSON contendo a lista completa de faixas enriquecida com os seguintes
 - artist: o nome correto do artista ou banda correspondente
 - duration: duração estimada ou original (MM:SS)`;
 
-      const response = await generateContentWithFallback(ai, {
-        model: "gemini-3.8-flash",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                position: { type: Type.STRING },
-                title: { type: Type.STRING },
-                artist: { type: Type.STRING },
-                duration: { type: Type.STRING }
-              },
-              required: ["position", "title", "artist"]
+      const response = await Promise.race([
+        generateContentWithFallback(ai, {
+          model: "gemini-2.5-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingBudget: 0 },
+            responseSchema: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  position: { type: Type.STRING },
+                  title: { type: Type.STRING },
+                  artist: { type: Type.STRING },
+                  duration: { type: Type.STRING }
+                },
+                required: ["position", "title", "artist"]
+              }
             }
           }
-        }
-      });
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Timeout VA enrich")), 5000))
+      ]);
 
-      const enriched = JSON.parse(response.text.trim());
+      const enriched = safeParseJson(response.text);
       if (Array.isArray(enriched) && enriched.length > 0) {
         return res.json({ success: true, tracklist: enriched });
       }

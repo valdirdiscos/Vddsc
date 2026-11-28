@@ -136,26 +136,62 @@ function mapDiscogsReleasePayload(data: any): DiscogsRelease {
   };
 }
 
+const clientExtractCache = new Map<string, DiscogsRelease>();
+const clientBioCache = new Map<string, {
+  success: boolean;
+  bio: string | null;
+  realname?: string | null;
+  profileImage?: string | null;
+  artist?: string;
+}>();
+
+function extractSlugHint(rawUrl: string): string {
+  try {
+    const match = rawUrl.match(/(?:release|master)s?\/\d+-([^/?#]+)/i);
+    if (!match?.[1]) return '';
+    return decodeURIComponent(match[1]).replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  } catch {
+    return '';
+  }
+}
+
 export async function extractDiscogsResilient(payload: { url?: string; query?: string }): Promise<{
   success: boolean;
   release?: DiscogsRelease;
   error?: string;
 }> {
+  const rawKey = (payload.url || payload.query || '').trim().toLowerCase();
+  if (rawKey && clientExtractCache.has(rawKey)) {
+    return { success: true, release: clientExtractCache.get(rawKey)! };
+  }
+
+  const cacheAndReturn = (rel: DiscogsRelease) => {
+    if (rawKey) {
+      if (clientExtractCache.size > 200) {
+        const oldest = clientExtractCache.keys().next().value;
+        if (oldest) clientExtractCache.delete(oldest);
+      }
+      clientExtractCache.set(rawKey, rel);
+    }
+    return { success: true, release: rel };
+  };
+
   const apiResult = await tryApiEndpoints<any>('/api/extract', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }, 8500);
+  }, 7000);
 
   if (apiResult.ok && apiResult.data?.release) {
-    return { success: true, release: apiResult.data.release };
+    return cacheAndReturn(apiResult.data.release);
   }
 
-  // Client-side direct public Discogs API fallback (supports release URL, master URL, release ID)
+  // Client-side direct public Discogs API fallback (supports release URL, master URL, r12345, m12345, release ID)
   if (payload.url) {
-    const releaseMatch = payload.url.match(/(?:release|releases)\/(\d+)/i);
-    const masterMatch = payload.url.match(/(?:master|masters)\/(\d+)/i);
-    const directIdMatch = payload.url.match(/^\s*(\d+)\s*$/);
+    const cleanUrl = payload.url.trim();
+    const releaseMatch = cleanUrl.match(/(?:release|releases)\/(\d+)/i) || cleanUrl.match(/^\s*\[?r(\d+)\]?\s*$/i);
+    const masterMatch = cleanUrl.match(/(?:master|masters)\/(\d+)/i) || cleanUrl.match(/^\s*\[?m(\d+)\]?\s*$/i);
+    const directIdMatch = cleanUrl.match(/^\s*(\d+)\s*$/);
 
     let releaseId = releaseMatch?.[1] || directIdMatch?.[1] || '';
 
@@ -163,7 +199,7 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
       try {
         const masterRes = await fetchWithTimeout(`https://api.discogs.com/masters/${masterMatch[1]}`, {
           headers: { Accept: 'application/json' }
-        }, 5500);
+        }, 4500);
         if (masterRes.ok) {
           const masterData = await masterRes.json();
           if (masterData.main_release) {
@@ -177,33 +213,85 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
       try {
         const relRes = await fetchWithTimeout(`https://api.discogs.com/releases/${releaseId}`, {
           headers: { Accept: 'application/json' }
-        }, 5500);
+        }, 4500);
         if (relRes.ok) {
           const relJson = await relRes.json();
-          return { success: true, release: mapDiscogsReleasePayload(relJson) };
+          return cacheAndReturn(mapDiscogsReleasePayload(relJson));
         }
       } catch {}
     }
+
+    // If URL has a descriptive slug, try MusicBrainz or create an instant editable draft instead of failing
+    const slugHint = extractSlugHint(cleanUrl);
+    if (slugHint) {
+      try {
+        const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(slugHint)}&limit=1&fmt=json`;
+        const mbRes = await fetchWithTimeout(mbUrl, { headers: { Accept: 'application/json' } }, 4000);
+        if (mbRes.ok) {
+          const mbJson = await mbRes.json();
+          const first = mbJson?.releases?.[0];
+          if (first) {
+            const artist = first['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || 'Artista';
+            const title = first.title || slugHint;
+            return cacheAndReturn({
+              id: releaseId || `mb_${first.id || Date.now()}`,
+              title,
+              artist,
+              year: first.date ? String(first.date).slice(0, 4) : '',
+              label: first['label-info']?.[0]?.label?.name || 'Independente',
+              catno: first['label-info']?.[0]?.['catalog-number'] || 'N/A',
+              country: first.country || 'Brasil',
+              genres: [],
+              styles: [],
+              formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+              tracklist: [],
+              coverImage: first.id ? `https://coverartarchive.org/release/${first.id}/front-500` : '',
+              notes: 'Metadados obtidos via catálogo MusicBrainz.'
+            });
+          }
+        }
+      } catch {}
+
+      const parts = slugHint.split(/\s+[-–—]\s+/);
+      const words = slugHint.split(/\s+/).filter(Boolean);
+      return cacheAndReturn({
+        id: releaseId || `discogs_${Date.now()}`,
+        title: parts.length >= 2 ? parts.slice(1).join(' - ').trim() : (words.length >= 3 ? words.slice(2).join(' ') : slugHint),
+        artist: parts.length >= 2 ? parts[0].trim() : (words.length >= 3 ? words.slice(0, 2).join(' ') : (words[0] || 'Artista')),
+        year: '',
+        label: 'Independente',
+        catno: 'N/A',
+        country: 'Brasil',
+        genres: [],
+        styles: [],
+        formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+        tracklist: [],
+        coverImage: '',
+        notes: 'Discogs momentaneamente congestionado — pré-preenchido pelo link para edição rápida.',
+        isManual: true
+      });
+    }
   }
 
-  // Client-side MusicBrainz search fallback for query searches when backend is unreachable
-  if (payload.query) {
+  // Client-side MusicBrainz search fallback for query searches (or text typed in URL field)
+  const searchQuery = payload.query || (!/^https?:\/\//i.test(payload.url || '') && !/discogs\.com/i.test(payload.url || '') && !/^\s*(\[?[rm]?\d+\]?)\s*$/i.test(payload.url || '') ? payload.url : '');
+  if (searchQuery) {
     try {
-      const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(payload.query)}&limit=1&fmt=json`;
-      const mbRes = await fetchWithTimeout(mbUrl, { headers: { Accept: 'application/json' } }, 5500);
+      const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(searchQuery)}&limit=1&fmt=json`;
+      const mbRes = await fetchWithTimeout(mbUrl, { headers: { Accept: 'application/json' } }, 4500);
       if (mbRes.ok) {
         const mbJson = await mbRes.json();
         const first = mbJson?.releases?.[0];
         if (first) {
           const artist =
             first['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') ||
-            payload.query.split('-')[0]?.trim() ||
+            searchQuery.split('-')[0]?.trim() ||
             'Artista';
-          const title = first.title || payload.query.split('-').slice(1).join('-').trim() || payload.query;
+          const title = first.title || searchQuery.split('-').slice(1).join('-').trim() || searchQuery;
           const coverImage = first.id
             ? `https://coverartarchive.org/release/${first.id}/front-500`
             : '';
-          const release: DiscogsRelease = {
+          return cacheAndReturn({
             id: `mb_${first.id || Date.now()}`,
             title,
             artist,
@@ -217,41 +305,37 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
             tracklist: [],
             coverImage,
             notes: 'Metadados obtidos via catálogo MusicBrainz.'
-          };
-          return { success: true, release };
+          });
         }
       }
     } catch {}
 
     // Last-resort clean programmatic draft so query registration never fails
-    const parts = payload.query.split(/\s+[-–—]\s+/);
+    const parts = searchQuery.split(/\s+[-–—]\s+/);
     const artist = parts.length >= 2 ? parts[0].trim() : 'Artista';
-    const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : payload.query.trim();
-    return {
-      success: true,
-      release: {
-        id: `manual_${Date.now()}`,
-        title,
-        artist,
-        year: '',
-        label: 'Independente',
-        catno: 'N/A',
-        country: 'Brasil',
-        genres: ['Música'],
-        styles: [],
-        formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
-        tracklist: [],
-        coverImage: '',
-        notes: 'Rascunho criado localmente para edição rápida.'
-      }
-    };
+    const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : searchQuery.trim();
+    return cacheAndReturn({
+      id: `manual_${Date.now()}`,
+      title,
+      artist,
+      year: '',
+      label: 'Independente',
+      catno: 'N/A',
+      country: 'Brasil',
+      genres: ['Música'],
+      styles: [],
+      formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+      tracklist: [],
+      coverImage: '',
+      notes: 'Rascunho criado localmente para edição rápida.'
+    });
   }
 
   return {
     success: false,
     error:
       apiResult.data?.error ||
-      'Não foi possível extrair os metadados do link do Discogs. Tente usar o número ID da release ou a aba "Cadastro Manual Direto".'
+      'Não foi possível extrair os metadados do link do Discogs. Tente usar o link completo ou a aba "Pesquisa Inteligente por Nome".'
   };
 }
 
@@ -414,27 +498,34 @@ export async function fetchArtistBioResilient(
     return { success: true, bio: null };
   }
 
+  const cacheKey = `${artistId || ''}:${artistName.trim().toLowerCase()}`;
+  if (clientBioCache.has(cacheKey)) {
+    return clientBioCache.get(cacheKey)!;
+  }
+
   const idQuery = artistId ? `&artistId=${encodeURIComponent(String(artistId))}` : '';
   const discogsParam = discogsOnly ? '&discogsOnly=true' : '';
   const path = `/api/artist-bio?artist=${encodeURIComponent(artistName.trim())}${idQuery}${discogsParam}`;
 
-  const apiResult = await tryApiEndpoints<any>(path);
+  const apiResult = await tryApiEndpoints<any>(path, undefined, 5000);
   if (apiResult.ok && apiResult.data) {
-    return {
+    const out = {
       success: true,
       bio: apiResult.data.bio || null,
       realname: apiResult.data.realname || null,
       profileImage: apiResult.data.profileImage || null,
       artist: apiResult.data.artist || artistName
     };
+    clientBioCache.set(cacheKey, out);
+    return out;
   }
 
   // Fallback directly to Discogs public artist endpoint when artistId is known
   if (artistId && /^\d+$/.test(String(artistId))) {
     try {
-      const res = await fetch(`https://api.discogs.com/artists/${artistId}`, {
+      const res = await fetchWithTimeout(`https://api.discogs.com/artists/${artistId}`, {
         headers: { Accept: 'application/json' }
-      });
+      }, 4500);
       if (res.ok) {
         const detail = await res.json();
         const profile = String(detail.profile || '')
@@ -443,13 +534,15 @@ export async function fetchArtistBioResilient(
           .replace(/\[\/?(url|b|i|u|quote|s)\]/g, '')
           .replace(/\[[almr]=?\d*\]/gi, '')
           .trim();
-        return {
+        const out = {
           success: true,
           bio: profile || null,
           realname: detail.realname || null,
           profileImage: detail.images?.[0]?.uri || null,
           artist: detail.name || artistName
         };
+        clientBioCache.set(cacheKey, out);
+        return out;
       }
     } catch {}
   }

@@ -38,8 +38,15 @@ export const UserAccessManagerModal: React.FC<UserAccessManagerModalProps> = ({ 
     switchUserWithPin,
     loginWithGoogle,
     logout,
+    refreshUsers,
     verifyMasterPin
   } = useAuth();
+
+  React.useEffect(() => {
+    if (isOpen && isMasterAdmin) {
+      void refreshUsers();
+    }
+  }, [isOpen, isMasterAdmin]);
 
   const [activeTab, setActiveTab] = useState<'users' | 'roles_matrix' | 'terminal_pin'>('users');
   const [isAddingUser, setIsAddingUser] = useState(false);

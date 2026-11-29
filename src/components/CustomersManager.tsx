@@ -24,7 +24,11 @@ export function CustomersManager({
   onDeleteCustomer,
   onUpdateListing 
 }: CustomersManagerProps) {
-  const { allCustomerAccounts, allOnlineOrders } = useCustomerAuth();
+  const { allCustomerAccounts, allOnlineOrders, refreshCustomerData } = useCustomerAuth();
+
+  React.useEffect(() => {
+    void refreshCustomerData();
+  }, []);
 
   // Filter mode: 'all' | 'online' | 'crm'
   const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'crm'>('all');

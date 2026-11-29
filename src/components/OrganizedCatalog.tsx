@@ -61,6 +61,11 @@ export const OrganizedCatalog: React.FC<OrganizedCatalogProps> = ({
   const [diagnosticFilter, setDiagnosticFilter] = useState<'all' | 'no-loc' | 'no-photos'>('all');
   const [sortBy, setSortBy] = useState<string>('date-desc');
   const [catalogViewMode, setCatalogViewMode] = useState<CatalogViewMode>(() => getSavedCatalogViewMode());
+  const [visibleCount, setVisibleCount] = useState<number>(24);
+
+  React.useEffect(() => {
+    setVisibleCount(24);
+  }, [search, selectedFormat, selectedDrawer, selectedGrading, selectedStatus, selectedChannel, diagnosticFilter, sortBy, catalogViewMode, innerTab]);
 
   const handleCatalogViewModeChange = (mode: CatalogViewMode) => {
     setCatalogViewMode(mode);
@@ -1315,7 +1320,7 @@ Colecionar é preservar a história.`;
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {sortedListings.map((item) => {
+                    {sortedListings.slice(0, visibleCount).map((item) => {
                       const itemFmtInfo = getListingFormatInfo(item);
                       const formatName = itemFmtInfo.badgeLabel;
                       const itemStatus = item.status || 'available';
@@ -1335,7 +1340,7 @@ Colecionar é preservar a história.`;
                               className="w-10 h-10 rounded-lg overflow-hidden bg-slate-900 mx-auto cursor-pointer border border-slate-200 shrink-0"
                             >
                               {cover ? (
-                                <img src={cover} alt={item.release.title} className="w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
+                                <img src={cover} alt={item.release.title} className="w-full h-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-slate-400">
                                   <Disc className="h-4 w-4" />
@@ -1617,7 +1622,7 @@ Colecionar é preservar a história.`;
               } 
               id="catalog-items-grid"
             >
-              {sortedListings.map((item) => {
+              {sortedListings.slice(0, visibleCount).map((item) => {
                 const itemFmtInfo = getListingFormatInfo(item);
                 const formatName = itemFmtInfo.badgeLabel;
                 const formattedDate = new Date(item.createdAt).toLocaleDateString('pt-BR', {
@@ -1629,10 +1634,9 @@ Colecionar é preservar a história.`;
                 const isCompact = catalogViewMode === 'compact';
 
                 return (
-                  <motion.div
+                  <div
                     key={item.id}
-                    layoutId={`card-${item.id}`}
-                    className={`bg-white rounded-2xl border overflow-hidden flex flex-col group transition-all relative ${
+                    className={`bg-white rounded-2xl border overflow-hidden flex flex-col group transition-shadow relative ${
                       itemStatus === 'sold' 
                         ? 'opacity-85 border-slate-200 shadow-sm' 
                         : itemStatus === 'reserved'
@@ -1647,14 +1651,17 @@ Colecionar é preservar a história.`;
                           src={item.customImages[0]}
                           alt={item.release.title}
                           className="absolute inset-0 h-full w-full object-cover"
+                          loading="lazy"
+                          decoding="async"
                         />
                       ) : item.release.coverImage && item.release.coverImage.trim() !== '' ? (
                         <img
                           src={item.release.coverImage}
                           alt={item.release.title}
-                          className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                           referrerPolicy="no-referrer"
                           loading="lazy"
+                          decoding="async"
                         />
                       ) : (
                         <div className="flex flex-col items-center gap-1.5 text-slate-300">
@@ -1685,13 +1692,13 @@ Colecionar é preservar a história.`;
                       {/* Status Badges - Top-Left Minimal */}
                       <div className="absolute top-2 left-2 flex flex-col gap-1 items-start max-w-[80%]">
                         {itemStatus === 'sold' && (
-                          <span className="text-[8px] font-black uppercase bg-slate-900/90 text-slate-200 px-1.5 py-0.5 rounded backdrop-blur-xs flex items-center gap-0.5 border border-slate-700">
+                          <span className="text-[8px] font-black uppercase bg-slate-900/95 text-slate-200 px-1.5 py-0.5 rounded flex items-center gap-0.5 border border-slate-700">
                             <ShoppingBag className="h-2 w-2" />
                             Vendido
                           </span>
                         )}
                         {itemStatus === 'reserved' && (
-                          <span className="text-[8px] font-black uppercase bg-amber-500 text-white px-1.5 py-0.5 rounded backdrop-blur-xs flex items-center gap-0.5 shadow-xs">
+                          <span className="text-[8px] font-black uppercase bg-amber-500 text-white px-1.5 py-0.5 rounded flex items-center gap-0.5 shadow-xs">
                             <Bookmark className="h-2 w-2" />
                             Reservado
                           </span>
@@ -1733,7 +1740,7 @@ Colecionar é preservar a história.`;
                       {/* Media Condition - Top-Right Clean & Concise */}
                       <div className="absolute top-2 right-2 flex items-center gap-1">
                         <span 
-                          className="text-[8.5px] font-black uppercase bg-black/75 text-white px-1.5 py-0.5 rounded backdrop-blur-xs tracking-wider"
+                          className="text-[8.5px] font-black uppercase bg-black/80 text-white px-1.5 py-0.5 rounded tracking-wider"
                           title={`Condição da Mídia: ${item.condition.mediaCondition}`}
                         >
                           {item.condition.mediaCondition}
@@ -2026,9 +2033,28 @@ Colecionar é preservar a história.`;
                         </div>
                       </div>
                     </div>
-                  </motion.div>
+                  </div>
                 );
               })}
+            </div>
+          )}
+
+          {sortedListings.length > visibleCount && (
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleCount(prev => prev + 24)}
+                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black transition-colors cursor-pointer shadow-sm"
+              >
+                Carregar mais (+{Math.min(24, sortedListings.length - visibleCount)} de {sortedListings.length - visibleCount} restantes)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleCount(sortedListings.length)}
+                className="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                Exibir todos ({sortedListings.length})
+              </button>
             </div>
           )}
         </>

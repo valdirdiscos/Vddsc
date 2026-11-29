@@ -12,10 +12,8 @@ import {
   getDoc, 
   getDocs, 
   updateDoc, 
-  onSnapshot,
   query,
   where,
-  orderBy,
   stripUndefined
 } from '../firebase';
 
@@ -108,65 +106,46 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const [isLoading, setIsLoading] = useState(false);
 
-  // Sync Customer Accounts from Firestore
+  // Lightweight refresh only when a customer session is already active (avoids permanent long-polling streams on boot)
   useEffect(() => {
-    let unsubscribe: () => void = () => {};
-    try {
-      const q = collection(db, 'customer_accounts');
-      unsubscribe = onSnapshot(q, (snapshot) => {
-        const list: CustomerAccount[] = [];
-        snapshot.forEach((docSnap) => {
-          list.push(docSnap.data() as CustomerAccount);
-        });
+    if (!currentCustomer || currentCustomer.id === DEMO_CUSTOMER.id) return;
+    let active = true;
+    const syncLoggedInCustomer = async () => {
+      try {
+        const [custSnap, ordersSnap] = await Promise.all([
+          getDoc(doc(db, 'customer_accounts', currentCustomer.id)),
+          getDocs(query(collection(db, 'online_orders'), where('customerId', '==', currentCustomer.id)))
+        ]);
+        if (!active) return;
 
-        if (list.length > 0) {
-          // If demo not in cloud, merge it locally
-          if (!list.some(c => c.email.toLowerCase() === DEMO_CUSTOMER.email.toLowerCase())) {
-            list.unshift(DEMO_CUSTOMER);
-          }
-          setAllCustomerAccounts(list);
-          localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(list));
-
-          // If current customer is logged in, refresh from cloud
-          if (currentCustomer) {
-            const updated = list.find(c => c.id === currentCustomer.id || c.email.toLowerCase() === currentCustomer.email.toLowerCase());
-            if (updated) {
-              setCurrentCustomer(updated);
-              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-            }
-          }
+        if (custSnap.exists()) {
+          const updated = custSnap.data() as CustomerAccount;
+          setCurrentCustomer(updated);
+          try { localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated)); } catch {}
         }
-      }, (error) => {
-        console.warn('Could not listen to customer_accounts snapshot:', error);
-      });
-    } catch (e) {
-      console.warn('Customer accounts listener error:', e);
-    }
-    return () => unsubscribe();
-  }, []);
 
-  // Sync Online Orders from Firestore
-  useEffect(() => {
-    let unsubscribe: () => void = () => {};
-    try {
-      const q = collection(db, 'online_orders');
-      unsubscribe = onSnapshot(q, (snapshot) => {
-        const list: CustomerOnlineOrder[] = [];
-        snapshot.forEach((docSnap) => {
-          list.push(docSnap.data() as CustomerOnlineOrder);
+        const custOrders: CustomerOnlineOrder[] = [];
+        ordersSnap.forEach((docSnap) => {
+          custOrders.push(docSnap.data() as CustomerOnlineOrder);
         });
-        
-        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        setAllOnlineOrders(list);
-        localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(list));
-      }, (error) => {
-        console.warn('Could not listen to online_orders snapshot:', error);
-      });
-    } catch (e) {
-      console.warn('Online orders listener error:', e);
-    }
-    return () => unsubscribe();
-  }, []);
+        if (custOrders.length > 0) {
+          setAllOnlineOrders(prev => {
+            const existingMap = new Map<string, CustomerOnlineOrder>(prev.map(o => [o.id, o]));
+            custOrders.forEach(o => existingMap.set(o.id, o));
+            const merged = Array.from(existingMap.values()).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+            try { localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(merged)); } catch {}
+            return merged;
+          });
+        }
+      } catch (e) {
+        console.warn('Customer sync warning:', e);
+      }
+    };
+    void syncLoggedInCustomer();
+    return () => { active = false; };
+  }, [currentCustomer?.id]);
 
   // Filter orders for the currently logged-in customer
   const customerOrders = currentCustomer 
@@ -492,13 +471,28 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const refreshCustomerData = async () => {
     try {
-      const snap = await getDocs(collection(db, 'customer_accounts'));
-      const list: CustomerAccount[] = [];
-      snap.forEach(d => list.push(d.data() as CustomerAccount));
-      if (list.length > 0) {
-        setAllCustomerAccounts(list);
+      const [accSnap, ordSnap] = await Promise.all([
+        getDocs(collection(db, 'customer_accounts')),
+        getDocs(collection(db, 'online_orders'))
+      ]);
+      const accList: CustomerAccount[] = [];
+      accSnap.forEach(d => accList.push(d.data() as CustomerAccount));
+      if (accList.length > 0) {
+        if (!accList.some(c => c.email.toLowerCase() === DEMO_CUSTOMER.email.toLowerCase())) {
+          accList.unshift(DEMO_CUSTOMER);
+        }
+        setAllCustomerAccounts(accList);
+        try { localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accList)); } catch {}
       }
-    } catch {}
+
+      const ordList: CustomerOnlineOrder[] = [];
+      ordSnap.forEach(d => ordList.push(d.data() as CustomerOnlineOrder));
+      ordList.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setAllOnlineOrders(ordList);
+      try { localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(ordList)); } catch {}
+    } catch (e) {
+      console.warn('Refresh customer data warning:', e);
+    }
   };
 
   return (

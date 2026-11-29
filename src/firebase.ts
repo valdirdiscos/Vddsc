@@ -123,8 +123,6 @@ export async function testConnection() {
   }
 }
 
-void testConnection();
-
 export { 
   collection, 
   addDoc, 

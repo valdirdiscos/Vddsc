@@ -29,8 +29,12 @@ interface OnlineOrdersIntranetTabProps {
 }
 
 export function OnlineOrdersIntranetTab({ onPrintThermal }: OnlineOrdersIntranetTabProps) {
-  const { allOnlineOrders, updateOrderStatus } = useCustomerAuth();
+  const { allOnlineOrders, updateOrderStatus, refreshCustomerData } = useCustomerAuth();
   const [searchTerm, setSearchTerm] = useState('');
+
+  React.useEffect(() => {
+    void refreshCustomerData();
+  }, []);
   const [statusFilter, setStatusFilter] = useState<'all' | 'aguardando_pagamento' | 'em_separacao' | 'pronto_retirada' | 'enviado' | 'entregue' | 'cancelado'>('all');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [correiosOrder, setCorreiosOrder] = useState<CustomerOnlineOrder | null>(null);

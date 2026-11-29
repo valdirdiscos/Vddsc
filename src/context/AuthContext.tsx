@@ -170,7 +170,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    fetchAllUsers();
+    // Only fetch full staff directory when already signed in as admin/master (loaded in onAuthStateChanged or on modal open)
+    if (currentUser?.role === 'admin' && firebaseUser) {
+      fetchAllUsers();
+    }
   }, []);
 
   // Listen to Firebase Auth state
@@ -194,7 +197,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               lastLoginAt: new Date().toISOString()
             };
             setCurrentUser(updatedProfile);
-            localStorage.setItem('valdir_active_user', JSON.stringify(updatedProfile));
+            try { localStorage.setItem('valdir_active_user', JSON.stringify(updatedProfile)); } catch {}
+            if (isMaster || updatedProfile.role === 'admin') {
+              void fetchAllUsers();
+            }
           } else {
             // New user registration in Firestore
             const newProfile: UserProfile = stripUndefined({
@@ -209,7 +215,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
             await setDoc(userDocRef, newProfile);
             setCurrentUser(newProfile);
-            localStorage.setItem('valdir_active_user', JSON.stringify(newProfile));
+            try { localStorage.setItem('valdir_active_user', JSON.stringify(newProfile)); } catch {}
+            if (isMaster) {
+              void fetchAllUsers();
+            }
           }
         } catch (e) {
           console.warn('Error reading user profile from Firestore:', e);
@@ -223,7 +232,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             createdAt: new Date().toISOString()
           };
           setCurrentUser(fallbackProfile);
-          localStorage.setItem('valdir_active_user', JSON.stringify(fallbackProfile));
+          try { localStorage.setItem('valdir_active_user', JSON.stringify(fallbackProfile)); } catch {}
         }
       }
       setIsLoadingAuth(false);

@@ -117,6 +117,11 @@ export function PublicStorefront({
   const [particularityFilter, setParticularityFilter] = useState<'all' | 'double' | 'box' | 'gatefold' | 'special'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc' | 'artist_asc'>('newest');
   const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'sold'>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(24);
+
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [searchQuery, selectedArtist, selectedGenre, selectedFormat, selectedCondition, conditionCategory, particularityFilter, sortBy, availabilityFilter, activeMainTab, storeViewMode]);
 
   // Selected Product for Modal
   const [selectedProduct, setSelectedProduct] = useState<SavedListing | null>(null);
@@ -1248,7 +1253,7 @@ export function PublicStorefront({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
-                      {filteredListings.map((item) => {
+                      {filteredListings.slice(0, visibleCount).map((item) => {
                         const { release, condition, pricing } = item;
                         const price = pricing?.directPrice || pricing?.basePriceBrl || 0;
                         const cover = (item.customImages && item.customImages.length > 0 && item.customImages[0]) || release.coverImage;
@@ -1276,7 +1281,8 @@ export function PublicStorefront({
                                     src={cover} 
                                     alt={release.title} 
                                     className="w-full h-full object-cover" 
-                                    loading="lazy" 
+                                    loading="lazy"
+                                    decoding="async"
                                     referrerPolicy="no-referrer"
                                   />
                                 ) : (
@@ -1383,7 +1389,7 @@ export function PublicStorefront({
             ) : storeViewMode === 'list' ? (
               /* Modo Lista Detalhada */
               <div className="flex flex-col gap-3">
-                {filteredListings.map((item) => {
+                {filteredListings.slice(0, visibleCount).map((item) => {
                   const { release, condition, pricing } = item;
                   const price = pricing?.directPrice || pricing?.basePriceBrl || 0;
                   const cover = (item.customImages && item.customImages.length > 0 && item.customImages[0]) || release.coverImage;
@@ -1400,12 +1406,9 @@ export function PublicStorefront({
                   const isNativista = isNativistaGauchoItem(item);
 
                   return (
-                    <motion.div
+                    <div
                       key={item.id}
-                      layout
-                      initial={{ opacity: 0, y: 5 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col sm:flex-row items-stretch overflow-hidden group hover:border-amber-400/60 p-3 sm:p-4 gap-3.5"
+                      className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-md transition-shadow duration-200 flex flex-col sm:flex-row items-stretch overflow-hidden group hover:border-amber-400/60 p-3 sm:p-4 gap-3.5"
                     >
                       {/* Left: Cover Thumbnail (Clean, at most 1 highlight badge) */}
                       <div 
@@ -1418,6 +1421,7 @@ export function PublicStorefront({
                             alt={`${release.artist} - ${release.title}`}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                           />
                         ) : (
@@ -1436,7 +1440,7 @@ export function PublicStorefront({
                         )}
 
                         {isSoldOrUnavailable && (
-                          <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-[1px] flex items-center justify-center p-1 text-center">
+                          <div className="absolute inset-0 bg-slate-950/75 flex items-center justify-center p-1 text-center">
                             <span className="px-2 py-0.5 bg-rose-600/90 text-white font-black text-[9px] uppercase tracking-wider rounded">
                               Esgotado
                             </span>
@@ -1582,7 +1586,7 @@ export function PublicStorefront({
                           )}
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                   );
                 })}
               </div>
@@ -1593,7 +1597,7 @@ export function PublicStorefront({
                   ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3.5"
                   : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5"
               }>
-                {filteredListings.map((item) => {
+                {filteredListings.slice(0, visibleCount).map((item) => {
                   const { release, condition, pricing } = item;
                   const price = pricing?.directPrice || pricing?.basePriceBrl || 0;
                   const cover = (item.customImages && item.customImages.length > 0 && item.customImages[0]) || release.coverImage;
@@ -1610,12 +1614,9 @@ export function PublicStorefront({
                   const isNativista = isNativistaGauchoItem(item);
 
                   return (
-                    <motion.div
+                    <div
                       key={item.id}
-                      layout
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      className={`bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-lg transition-all duration-200 flex flex-col overflow-hidden group hover:border-amber-400/60 ${
+                      className={`bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:shadow-lg transition-shadow duration-200 flex flex-col overflow-hidden group hover:border-amber-400/60 ${
                         storeViewMode === 'compact' ? 'rounded-xl' : 'rounded-2xl'
                       }`}
                     >
@@ -1630,6 +1631,7 @@ export function PublicStorefront({
                             alt={`${release.artist} - ${release.title}`}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                           />
                         ) : (
@@ -1667,10 +1669,10 @@ export function PublicStorefront({
                             }
                             toggleWishlist(item.id);
                           }}
-                          className={`absolute top-2 right-2 p-1.5 rounded-full backdrop-blur-md transition-all cursor-pointer shadow-xs ${
+                          className={`absolute top-2 right-2 p-1.5 rounded-full transition-colors cursor-pointer shadow-xs ${
                             isInWishlist(item.id)
                               ? 'bg-rose-500 text-white opacity-100'
-                              : 'bg-black/45 text-white/85 hover:text-white hover:bg-black/70 opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
+                              : 'bg-black/60 text-white/90 hover:text-white hover:bg-black/80 opacity-100 sm:opacity-0 sm:group-hover:opacity-100'
                           }`}
                           title={isInWishlist(item.id) ? 'Remover dos Favoritos' : 'Adicionar à Lista de Desejos'}
                         >
@@ -1679,7 +1681,7 @@ export function PublicStorefront({
 
                         {/* Sold / Out of stock overlay */}
                         {isSoldOrUnavailable && (
-                          <div className="absolute inset-0 bg-slate-950/65 backdrop-blur-[1px] flex items-center justify-center p-2 text-center">
+                          <div className="absolute inset-0 bg-slate-950/70 flex items-center justify-center p-2 text-center">
                             <span className="px-2.5 py-1 bg-rose-600/95 text-white font-black text-[10px] uppercase tracking-wider rounded-md shadow-sm">
                               Esgotado
                             </span>
@@ -1766,9 +1768,28 @@ export function PublicStorefront({
                           )}
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                   );
                 })}
+              </div>
+            )}
+
+            {filteredListings.length > visibleCount && (
+              <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(prev => prev + 24)}
+                  className="px-5 py-2.5 bg-slate-900 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition-colors cursor-pointer shadow-sm"
+                >
+                  Carregar mais discos ({Math.min(24, filteredListings.length - visibleCount)} de {filteredListings.length - visibleCount} restantes)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(filteredListings.length)}
+                  className="px-4 py-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Mostrar todos ({filteredListings.length})
+                </button>
               </div>
             )}
           </>

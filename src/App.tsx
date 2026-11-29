@@ -76,6 +76,25 @@ const PublicStorefront = lazy(() => import('./components/PublicStorefront').then
 const OnlineOrdersIntranetTab = lazy(() => import('./components/OnlineOrdersIntranetTab').then(m => ({ default: m.OnlineOrdersIntranetTab })));
 const UnderConstructionPage = lazy(() => import('./components/UnderConstructionPage').then(m => ({ default: m.UnderConstructionPage })));
 
+function persistListingsCacheSafe(items: SavedListing[]) {
+  try {
+    const compact = items.map(item => {
+      const hasDataCustom = item.customImages?.some(img => img?.startsWith('data:'));
+      const hasDataCover = item.release?.coverImage?.startsWith('data:');
+      if (!hasDataCustom && !hasDataCover) return item;
+      const safeCustom = item.customImages?.filter(img => !img.startsWith('data:'));
+      return {
+        ...item,
+        customImages: safeCustom && safeCustom.length > 0 ? safeCustom : undefined,
+        release: hasDataCover ? { ...item.release, coverImage: undefined } : item.release
+      };
+    });
+    localStorage.setItem('valdir_shopee_listings', JSON.stringify(compact));
+  } catch (err) {
+    console.warn('LocalStorage cache skip (quota limit):', err);
+  }
+}
+
 function isImportedCountry(country?: string): boolean {
   if (!country) return false;
   const clean = country.trim().toLowerCase();
@@ -587,20 +606,17 @@ export default function App() {
         // Sort by createdAt desc in memory to prevent any index errors
         fbData.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-        // Sync local storage listings that are not in firebase yet
+        // Merge unsynced local drafts in memory immediately (without blocking UI on sequential setDoc loops)
+        const pendingLocalSync: SavedListing[] = [];
         if (localData.length > 0) {
-          let migrated = false;
           for (const localItem of localData) {
             const exists = fbData.some(fbItem => fbItem.id === localItem.id || (fbItem.release.title === localItem.release.title && fbItem.createdAt === localItem.createdAt));
             if (!exists) {
-              // Strip undefined values to prevent Firestore from throwing "Unsupported field value: undefined"
-              const cleanedItem = JSON.parse(JSON.stringify(localItem));
-              await setDoc(doc(db, 'listings', localItem.id), cleanedItem);
               fbData.push(localItem);
-              migrated = true;
+              pendingLocalSync.push(localItem);
             }
           }
-          if (migrated) {
+          if (pendingLocalSync.length > 0) {
             fbData.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
           }
         }
@@ -615,14 +631,9 @@ export default function App() {
           }
         }
 
-        // If no listings exist, seed initial items with rich particularities (Double album, Box set, Gatefold, Special editions)
-        if (uniqueListings.length === 0) {
-          for (const seedItem of SEED_LISTINGS) {
-            uniqueListings.push(seedItem);
-            try {
-              await setDoc(doc(db, 'listings', seedItem.id), JSON.parse(JSON.stringify(seedItem)));
-            } catch {}
-          }
+        const needsSeed = uniqueListings.length === 0;
+        if (needsSeed) {
+          uniqueListings.push(...SEED_LISTINGS);
         } else {
           // Backward compatibility: Auto-enrich any existing listings with format particularities
           for (let i = 0; i < uniqueListings.length; i++) {
@@ -655,12 +666,20 @@ export default function App() {
         }
 
         setSavedListings(uniqueListings);
-        localStorage.setItem('valdir_shopee_listings', JSON.stringify(uniqueListings));
+        persistListingsCacheSafe(uniqueListings);
+
+        // Background non-blocking Firestore sync for any pending local items or initial seed
+        if (pendingLocalSync.length > 0 || needsSeed) {
+          const itemsToSync = needsSeed ? SEED_LISTINGS : pendingLocalSync;
+          void Promise.allSettled(
+            itemsToSync.map(it => setDoc(doc(db, 'listings', it.id), JSON.parse(JSON.stringify(it))))
+          );
+        }
       } catch (err) {
         console.warn('Aviso: Operando em modo cache local para anúncios (Firestore offline/conectando):', err);
         if (localData.length === 0) {
           setSavedListings(SEED_LISTINGS);
-          localStorage.setItem('valdir_shopee_listings', JSON.stringify(SEED_LISTINGS));
+          persistListingsCacheSafe(SEED_LISTINGS);
         }
       }
     };
@@ -983,7 +1002,7 @@ export default function App() {
       }
 
       setSavedListings(updatedListings);
-      localStorage.setItem('valdir_shopee_listings', JSON.stringify(updatedListings));
+      persistListingsCacheSafe(updatedListings);
       setSuccessMsg(`✓ Pedido ${order.orderNumber} finalizado! Total: R$ ${order.totalAmount.toFixed(2)}`);
     } catch (err) {
       console.error('Erro ao finalizar venda:', err);
@@ -1013,7 +1032,7 @@ export default function App() {
         }
       }
       setSavedListings(updatedListings);
-      localStorage.setItem('valdir_shopee_listings', JSON.stringify(updatedListings));
+      persistListingsCacheSafe(updatedListings);
 
       // 2. Delete from sales_orders
       await deleteDoc(doc(db, 'sales_orders', orderId));
@@ -1425,9 +1444,7 @@ export default function App() {
         // Update local state incrementally
         currentSavedListings = [cleanedListing, ...currentSavedListings];
         setSavedListings(currentSavedListings);
-        try {
-          localStorage.setItem('valdir_shopee_listings', JSON.stringify(currentSavedListings));
-        } catch {}
+        persistListingsCacheSafe(currentSavedListings);
 
         // Mark as completed
         setBatchItems(prev =>
@@ -1565,11 +1582,7 @@ export default function App() {
       : [newListing, ...savedListings];
 
     setSavedListings(updated);
-    try {
-      localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
-    } catch (storageErr) {
-      console.warn('LocalStorage quota warning:', storageErr);
-    }
+    persistListingsCacheSafe(updated);
 
     let cloudSynced = false;
     try {
@@ -1671,7 +1684,7 @@ export default function App() {
   const handleDeleteListing = async (id: string) => {
     const updated = savedListings.filter((l) => l.id !== id);
     setSavedListings(updated);
-    localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
+    persistListingsCacheSafe(updated);
     setSuccessMsg('Excluindo do histórico...');
 
     try {
@@ -1691,9 +1704,7 @@ export default function App() {
       ? savedListings.map((l) => l.id === cleanListing.id ? cleanListing : l)
       : [cleanListing, ...savedListings];
     setSavedListings(updated);
-    try {
-      localStorage.setItem('valdir_shopee_listings', JSON.stringify(updated));
-    } catch {}
+    persistListingsCacheSafe(updated);
 
     setSaveToast({
       message: exists ? 'Alterações Salvas!' : 'Item Cadastrado!',
@@ -2372,7 +2383,7 @@ export default function App() {
               className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2 shadow-sm"
               id="success-toast"
             >
-              <span className="h-2 w-2 bg-emerald-500 rounded-full animate-ping" />
+              <span className="h-2 w-2 bg-emerald-500 rounded-full shrink-0" />
               <span>{successMsg}</span>
             </motion.div>
           )}
@@ -2645,9 +2656,7 @@ export default function App() {
                 setActiveListingId(id);
                 const updatedList = [manualSavedListing, ...savedListings];
                 setSavedListings(updatedList);
-                try {
-                  localStorage.setItem('valdir_shopee_listings', JSON.stringify(updatedList));
-                } catch {}
+                persistListingsCacheSafe(updatedList);
 
                 try {
                   await setDoc(doc(db, 'listings', id), manualSavedListing);
@@ -2843,7 +2852,7 @@ export default function App() {
                     onClick={handleCancelBatch}
                     className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-rose-100"
                   >
-                    <span className="h-2 w-2 bg-white rounded-full animate-ping" />
+                    <span className="h-2 w-2 bg-white rounded-full" />
                     Parar Processamento
                   </button>
                 ) : (
@@ -2983,7 +2992,7 @@ export default function App() {
                     </>
                   ) : (
                     <div className="flex flex-col items-center justify-center text-slate-400 z-10 p-4">
-                      <Disc className="h-16 w-16 mb-2 animate-spin text-slate-300" style={{ animationDuration: '12s' }} />
+                      <Disc className="h-16 w-16 mb-2 text-slate-300" />
                       <span className="text-xs text-slate-500 font-medium font-semibold">Foto não disponível</span>
                       <span className="text-[9px] text-slate-400 text-center mt-1">Carregue uma foto real do disco abaixo</span>
                     </div>
@@ -2991,18 +3000,18 @@ export default function App() {
 
                   {/* Badges */}
                   <div className="absolute top-3 left-3 z-20 flex flex-wrap gap-1.5">
-                    <span className="text-[10px] font-bold bg-slate-900/90 text-slate-100 px-2.5 py-1 rounded border border-slate-800 flex items-center gap-1.5 backdrop-blur-sm shadow-sm">
+                    <span className="text-[10px] font-bold bg-slate-900/95 text-slate-100 px-2.5 py-1 rounded border border-slate-800 flex items-center gap-1.5 shadow-sm">
                       {getFormatIcon(release.formats?.[0]?.name || '')}
                       {release.formats?.[0]?.name || 'Format'}
                     </span>
                     {isImportedCountry(release.country) && (
-                      <span className="text-[10px] font-extrabold bg-amber-500 text-white px-2.5 py-1 rounded border border-amber-600 flex items-center gap-1 backdrop-blur-sm shadow-sm uppercase tracking-wider">
+                      <span className="text-[10px] font-extrabold bg-amber-500 text-white px-2.5 py-1 rounded border border-amber-600 flex items-center gap-1 shadow-sm uppercase tracking-wider">
                         <Globe className="h-3 w-3 shrink-0" />
                         Importado ({release.country})
                       </span>
                     )}
                     {release.isManual && (
-                      <span className="text-[9px] font-bold bg-indigo-50 text-indigo-600 px-2 py-1 rounded border border-indigo-100 backdrop-blur-sm flex items-center gap-1 shadow-sm">
+                      <span className="text-[9px] font-bold bg-indigo-50 text-indigo-600 px-2 py-1 rounded border border-indigo-100 flex items-center gap-1 shadow-sm">
                         <Sparkles className="h-3 w-3" />
                         IA
                       </span>
@@ -4121,7 +4130,7 @@ export default function App() {
           /* Empty Workspace Welcome Screen */
           <div className="py-12 bg-white border border-slate-200 shadow-sm rounded-3xl text-center max-w-2xl mx-auto space-y-5" id="empty-workspace-state">
             <div className="h-14 w-14 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-center mx-auto shadow-sm">
-              <Disc className="h-8 w-8 text-indigo-600 animate-spin" style={{ animationDuration: '24s' }} />
+              <Disc className="h-8 w-8 text-indigo-600" />
             </div>
             <div className="space-y-1.5 px-4">
               <h2 className="text-lg font-bold text-slate-800">Painel do Valdir Discos</h2>
@@ -4186,10 +4195,10 @@ export default function App() {
               initial={{ opacity: 0, y: 50, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.9 }}
-              className="fixed bottom-6 right-6 z-50 bg-slate-900/95 text-white p-4 rounded-2xl shadow-2xl border border-slate-700/80 flex items-start gap-3.5 max-w-sm backdrop-blur-md"
+              className="fixed bottom-6 right-6 z-50 bg-slate-950 text-white p-4 rounded-2xl shadow-2xl border border-slate-700/80 flex items-start gap-3.5 max-w-sm"
             >
               <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-xl shrink-0 mt-0.5 border border-emerald-500/30">
-                <CheckCircle className="h-6 w-6 animate-pulse" />
+                <CheckCircle className="h-6 w-6" />
               </div>
               <div className="flex-1 min-w-0 space-y-1">
                 <div className="flex items-center justify-between gap-2">

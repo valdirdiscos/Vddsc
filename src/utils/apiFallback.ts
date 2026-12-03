@@ -136,6 +136,57 @@ function mapDiscogsReleasePayload(data: any): DiscogsRelease {
   };
 }
 
+export function normalizeReleasePayload(raw: any): DiscogsRelease {
+  const safeFormats = Array.isArray(raw?.formats) && raw.formats.length > 0
+    ? raw.formats.map((f: any) => ({
+        name: f?.name != null ? String(f.name) : 'Vinyl',
+        qty: f?.qty != null ? String(f.qty) : '1',
+        descriptions: Array.isArray(f?.descriptions)
+          ? f.descriptions.map((d: any) => String(d ?? '')).filter(Boolean)
+          : []
+      }))
+    : [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }];
+
+  const safeTracklist: Track[] = Array.isArray(raw?.tracklist)
+    ? raw.tracklist.map((t: any) => ({
+        position: t?.position != null ? String(t.position) : '',
+        title: t?.title != null ? String(t.title) : '',
+        duration: t?.duration != null ? String(t.duration) : '',
+        ...(t?.artist ? { artist: String(t.artist) } : {})
+      }))
+    : [];
+
+  return {
+    id: String(raw?.id ?? `discogs_${Date.now()}`),
+    title: typeof raw?.title === 'string'
+      ? (raw.title || 'Álbum')
+      : (raw?.title != null ? String(raw.title) : 'Álbum'),
+    artist: typeof raw?.artist === 'string'
+      ? (raw.artist || 'Artista Desconhecido')
+      : (raw?.artist != null ? String(raw.artist) : 'Artista Desconhecido'),
+    ...(raw?.artistId !== undefined && raw?.artistId !== null ? { artistId: raw.artistId } : {}),
+    label: typeof raw?.label === 'string'
+      ? (raw.label || 'Independente')
+      : (raw?.label != null ? String(raw.label) : 'Independente'),
+    catno: typeof raw?.catno === 'string'
+      ? (raw.catno || 'N/A')
+      : (raw?.catno != null ? String(raw.catno) : 'N/A'),
+    year: raw?.year != null ? String(raw.year) : '',
+    country: typeof raw?.country === 'string'
+      ? (raw.country || 'Brasil')
+      : (raw?.country != null ? String(raw.country) : 'Brasil'),
+    genres: Array.isArray(raw?.genres) ? raw.genres.map((g: any) => String(g ?? '')).filter(Boolean) : [],
+    styles: Array.isArray(raw?.styles) ? raw.styles.map((s: any) => String(s ?? '')).filter(Boolean) : [],
+    formats: safeFormats,
+    tracklist: safeTracklist,
+    coverImage: typeof raw?.coverImage === 'string' ? raw.coverImage : '',
+    notes: typeof raw?.notes === 'string' ? raw.notes : (raw?.notes != null ? String(raw.notes) : ''),
+    ...(typeof raw?.lowestPriceUsd === 'number' ? { lowestPriceUsd: raw.lowestPriceUsd } : {}),
+    ...(typeof raw?.isManual === 'boolean' ? { isManual: raw.isManual } : {}),
+    ...(typeof raw?.artistBio === 'string' ? { artistBio: raw.artistBio } : {})
+  };
+}
+
 const clientExtractCache = new Map<string, DiscogsRelease>();
 const clientBioCache = new Map<string, {
   success: boolean;
@@ -160,27 +211,30 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
   release?: DiscogsRelease;
   error?: string;
 }> {
-  const rawKey = (payload.url || payload.query || '').trim().toLowerCase();
+  const safeUrl = typeof payload?.url === 'string' ? payload.url : String(payload?.url ?? '');
+  const safeQuery = typeof payload?.query === 'string' ? payload.query : String(payload?.query ?? '');
+  const rawKey = (safeUrl || safeQuery).trim().toLowerCase();
   if (rawKey && clientExtractCache.has(rawKey)) {
     return { success: true, release: clientExtractCache.get(rawKey)! };
   }
 
-  const cacheAndReturn = (rel: DiscogsRelease) => {
+  const cacheAndReturn = (rel: any) => {
+    const normalized = normalizeReleasePayload(rel);
     if (rawKey) {
       if (clientExtractCache.size > 200) {
         const oldest = clientExtractCache.keys().next().value;
         if (oldest) clientExtractCache.delete(oldest);
       }
-      clientExtractCache.set(rawKey, rel);
+      clientExtractCache.set(rawKey, normalized);
     }
-    return { success: true, release: rel };
+    return { success: true, release: normalized };
   };
 
   const apiResult = await tryApiEndpoints<any>('/api/extract', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  }, 7000);
+    body: JSON.stringify({ url: safeUrl || undefined, query: safeQuery || undefined })
+  }, 12000);
 
   if (apiResult.ok && apiResult.data?.release) {
     return cacheAndReturn(apiResult.data.release);
@@ -217,6 +271,35 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
         if (relRes.ok) {
           const relJson = await relRes.json();
           return cacheAndReturn(mapDiscogsReleasePayload(relJson));
+        }
+      } catch {}
+
+      try {
+        const mbLinkRes = await fetchWithTimeout(
+          `https://musicbrainz.org/ws/2/url?resource=${encodeURIComponent(`https://www.discogs.com/release/${releaseId}`)}&inc=release-rels&fmt=json`,
+          { headers: { Accept: 'application/json' } },
+          4000
+        );
+        if (mbLinkRes.ok) {
+          const mbLinkJson = await mbLinkRes.json();
+          const linked = (mbLinkJson?.relations || []).find((r: any) => r?.release?.id)?.release;
+          if (linked) {
+            return cacheAndReturn({
+              id: releaseId,
+              title: linked.title || `Edição Discogs #${releaseId}`,
+              artist: linked['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || 'Artista',
+              year: linked.date ? String(linked.date).slice(0, 4) : '',
+              label: 'Independente',
+              catno: 'N/A',
+              country: linked.country || 'Brasil',
+              genres: [],
+              styles: [],
+              formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
+              tracklist: [],
+              coverImage: linked.id ? `https://coverartarchive.org/release/${linked.id}/front-500` : '',
+              notes: 'Metadados obtidos via catálogo MusicBrainz.'
+            });
+          }
         }
       } catch {}
     }
@@ -347,15 +430,18 @@ export function buildLocalMarketplaceAds(params: {
   isGarimpo?: boolean;
   garimpoDetails?: string;
 }): { shopee: ShopeeListing; mercadolivre: MercadoLivreListing } {
-  const { release, condition, pricing, drawer, isGarimpo, garimpoDetails } = params;
+  const release = normalizeReleasePayload(params.release);
+  const condition = params.condition || ({ mediaCondition: 'VG+', mediaDetails: '', sleeveCondition: 'VG+', sleeveDetails: '' } as ConditionSelection);
+  const pricing = params.pricing || ({ basePriceBrl: 0, directPrice: 0, mode: 'direct' } as PricingConfig);
+  const { drawer, isGarimpo, garimpoDetails } = params;
   const formatInfo = getListingFormatInfo(release);
   const cleanDrawer = cleanLocationCode(drawer);
   const price =
     pricing.mode === 'direct' || !pricing.mode
       ? pricing.directPrice && pricing.directPrice > 0
         ? pricing.directPrice
-        : pricing.basePriceBrl
-      : pricing.basePriceBrl;
+        : (pricing.basePriceBrl || 0)
+      : (pricing.basePriceBrl || 0);
 
   const isOnlySleeve = condition.mediaCondition === 'SEM_DISCO';
   const isOnlyMedia = condition.sleeveCondition === 'SEM_CAPA';
@@ -367,7 +453,7 @@ export function buildLocalMarketplaceAds(params: {
     const uniqueArtists = Array.from(
       new Set(
         release.tracklist
-          .map(t => (t.artist || '').trim())
+          .map(t => String(t?.artist || '').trim())
           .filter(a => a && !/various|v[áa]rios|colet[âa]nea/i.test(a))
       )
     ).slice(0, 4);
@@ -403,10 +489,10 @@ export function buildLocalMarketplaceAds(params: {
   const trackLines = (release.tracklist || [])
     .slice(0, 24)
     .map(t => {
-      const pos = t.position ? `${t.position}. ` : '';
-      const art = t.artist ? `${t.artist} - ` : '';
-      const dur = t.duration ? ` (${t.duration})` : '';
-      return `${pos}${art}${t.title}${dur}`;
+      const pos = t?.position ? `${t.position}. ` : '';
+      const art = t?.artist ? `${t.artist} - ` : '';
+      const dur = t?.duration ? ` (${t.duration})` : '';
+      return `${pos}${art}${t?.title || ''}${dur}`;
     });
 
   const rawDescription = [
@@ -418,8 +504,8 @@ export function buildLocalMarketplaceAds(params: {
     release.label ? `🏷️ **Selo / Gravadora:** ${release.label}${release.catno && release.catno !== 'N/A' ? ` (${release.catno})` : ''}` : '',
     `💿 **Formato:** ${formatInfo.fullLabel}`,
     `\n🔍 **AVALIAÇÃO VISUAL PADRÃO INTERNACIONAL GOLDMINE (Sob Luz Forte):**`,
-    `• Mídia: ${condition.mediaCondition}${condition.mediaDetails ? ` — ${condition.mediaDetails}` : ''}`,
-    `• Capa: ${condition.sleeveCondition}${condition.sleeveDetails ? ` — ${condition.sleeveDetails}` : ''}`,
+    `• Mídia: ${condition.mediaCondition || 'VG+'}${condition.mediaDetails ? ` — ${condition.mediaDetails}` : ''}`,
+    `• Capa: ${condition.sleeveCondition || 'VG+'}${condition.sleeveDetails ? ` — ${condition.sleeveDetails}` : ''}`,
     condition.hasInsert ? `• Encarte: ${condition.insertDetails || 'Incluso'}` : '',
     isGarimpo ? `\n🔥 **Sessão Garimpo & Oportunidades:** ${garimpoDetails || 'Oportunidade especial para colecionadores.'}` : '',
     trackLines.length > 0 ? `\n🎶 **Faixas do Disco:**\n${trackLines.join('\n')}` : '',
@@ -461,11 +547,15 @@ export async function generateAllAdsResilient(payload: {
   isGarimpo?: boolean;
   garimpoDetails?: string;
 }): Promise<{ success: boolean; shopee: ShopeeListing; mercadolivre: MercadoLivreListing; fallback?: boolean }> {
+  const safePayload = {
+    ...payload,
+    release: normalizeReleasePayload(payload.release)
+  };
   const apiResult = await tryApiEndpoints<any>('/api/generate-all', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  }, 6000);
+    body: JSON.stringify(safePayload)
+  }, 7500);
 
   if (apiResult.ok && apiResult.data?.shopee && apiResult.data?.mercadolivre) {
     return {
@@ -475,7 +565,7 @@ export async function generateAllAdsResilient(payload: {
     };
   }
 
-  const localAds = buildLocalMarketplaceAds(payload);
+  const localAds = buildLocalMarketplaceAds(safePayload);
   return {
     success: true,
     ...localAds,

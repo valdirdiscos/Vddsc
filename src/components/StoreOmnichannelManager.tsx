@@ -142,7 +142,7 @@ export const StoreOmnichannelManager: React.FC<StoreOmnichannelManagerProps> = (
         const artist = item.release?.artist?.toLowerCase() || '';
         const title = item.release?.title?.toLowerCase() || '';
         const drawer = item.drawer?.toLowerCase() || '';
-        const barcode = (item.barcode || `VD-${item.id.replace('list_', '').slice(-8)}`).toLowerCase();
+        const barcode = (item.barcode || `VD-${String(item.id || '').replace('list_', '').slice(-8)}`).toLowerCase();
         const matchesText = artist.includes(q) || title.includes(q) || drawer.includes(q) || barcode.includes(q);
         if (!matchesText) return false;
       }
@@ -544,7 +544,7 @@ export const StoreOmnichannelManager: React.FC<StoreOmnichannelManagerProps> = (
               ) : (
                 filteredListings.map(item => {
                   const channels = item.salesChannels || ['physical_store', 'online_store', 'shopee', 'mercadolivre'];
-                  const barcode = item.barcode || `VD-${item.id.replace('list_', '').slice(-8)}`;
+                  const barcode = item.barcode || `VD-${String(item.id || '').replace('list_', '').slice(-8)}`;
                   const isSold = item.status === 'sold';
 
                   return (

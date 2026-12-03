@@ -61,7 +61,7 @@ import { IntranetAuthModal } from './components/IntranetAuthModal';
 import { useCustomerAuth } from './context/CustomerAuthContext';
 import { getSalesChannelMeta } from './utils/qrcode';
 import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies } from './utils/formatHelper';
-import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds } from './utils/apiFallback';
+import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds, normalizeReleasePayload } from './utils/apiFallback';
 import { SEED_LISTINGS } from './data/seedListings';
 
 const DigitalMusicManager = lazy(() => import('./components/DigitalMusicManager').then(m => ({ default: m.DigitalMusicManager })));
@@ -889,7 +889,7 @@ export default function App() {
       id: cartItemId,
       listingId: listing.id,
       listing,
-      barcode: listing.barcode || `VD-${listing.id.replace('list_', '').slice(-8)}`,
+      barcode: listing.barcode || `VD-${String(listing.id || '').replace('list_', '').slice(-8)}`,
       artist: listing.release.artist,
       title: listing.release.title,
       coverImage: listing.customImages?.[0] || listing.release.coverImage,
@@ -1120,7 +1120,7 @@ export default function App() {
       
       // Download trigger
       const link = document.createElement('a');
-      const safeTitle = release.title.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+      const safeTitle = String(release.title || 'disco').replace(/[^a-z0-9]/gi, '_').toLowerCase();
       link.download = `valdir_discos_${safeTitle}.png`;
       link.href = dataUrl;
       link.click();
@@ -1165,38 +1165,59 @@ export default function App() {
         throw new Error(data.error || 'Não foi possível extrair as informações do disco.');
       }
 
-      setRelease(data.release);
+      const normalizedRelease = normalizeReleasePayload(data.release);
+      setRelease(normalizedRelease);
       setCustomImages([]);
       setIsPersonal(false);
-      setActiveCover(data.release.coverImage || '');
+      setActiveCover(normalizedRelease.coverImage || '');
       setCoverSource('discogs');
 
       // Auto-detect album particularities (Álbum Duplo, Box Set, Capa Dupla Gatefold, Edição Especial)
-      const detectedPart = detectReleaseParticularities(data.release);
-      setIsDoubleAlbum(detectedPart.isDoubleAlbum);
-      setIsBoxSet(detectedPart.isBoxSet);
-      setIsGatefold(detectedPart.isGatefold);
-      setIsSpecialEdition(detectedPart.isSpecialEdition);
-      if (detectedPart.suggestedDetails) {
-        setSpecialEditionDetails(detectedPart.suggestedDetails);
+      try {
+        const detectedPart = detectReleaseParticularities(normalizedRelease);
+        setIsDoubleAlbum(detectedPart.isDoubleAlbum);
+        setIsBoxSet(detectedPart.isBoxSet);
+        setIsGatefold(detectedPart.isGatefold);
+        setIsSpecialEdition(detectedPart.isSpecialEdition);
+        if (detectedPart.suggestedDetails) {
+          setSpecialEditionDetails(detectedPart.suggestedDetails);
+        }
+      } catch (partErr) {
+        console.warn('Particularity detection skipped:', partErr);
       }
 
       // Immediately unblock the extraction UI and show instant local ads
       const userPrice = (pricing.mode === 'direct' || !pricing.mode)
         ? (pricing.directPrice !== undefined && pricing.directPrice !== null && pricing.directPrice > 0 ? pricing.directPrice : pricing.basePriceBrl)
         : calculateShopeePrice(pricing);
-      const instantAds = buildLocalMarketplaceAds({
-        release: data.release,
-        condition,
-        pricing: { ...pricing, basePriceBrl: userPrice, directPrice: userPrice },
-        drawer
-      });
-      setShopeeListing(instantAds.shopee);
-      setMercadoLivreListing(instantAds.mercadolivre);
+      try {
+        const instantAds = buildLocalMarketplaceAds({
+          release: normalizedRelease,
+          condition,
+          pricing: { ...pricing, basePriceBrl: userPrice, directPrice: userPrice },
+          drawer
+        });
+        setShopeeListing(instantAds.shopee);
+        setMercadoLivreListing(instantAds.mercadolivre);
+      } catch (adErr) {
+        console.warn('Instant local ad generation fallback:', adErr);
+        const safeFallbackTitle = `${normalizedRelease.artist} - ${normalizedRelease.title}`.slice(0, 60);
+        setShopeeListing({
+          title: `LP ${normalizedRelease.artist} - ${normalizedRelease.title}`.slice(0, 115),
+          description: `${normalizedRelease.artist} - ${normalizedRelease.title}`,
+          suggestedPrice: userPrice || 0,
+          hashtags: ['#valdirdiscos', '#vinil']
+        });
+        setMercadoLivreListing({
+          title: `LP ${safeFallbackTitle}`.slice(0, 60),
+          description: `${normalizedRelease.artist} - ${normalizedRelease.title}`,
+          suggestedPrice: userPrice || 0
+        });
+      }
       setLoading(false);
       setSuccessMsg('Metadados extraídos rapidamente! Anúncios prontos para revisar e salvar.');
     } catch (err: any) {
-      setError(err.message || 'Ocorreu um erro ao extrair os dados do disco.');
+      setError(err?.message || 'Ocorreu um erro ao extrair os dados do disco.');
       setLoading(false);
     }
   };
@@ -1412,7 +1433,7 @@ export default function App() {
           throw new Error(extractData.error || 'Não foi possível extrair metadados.');
         }
 
-        const extractedRelease: DiscogsRelease = extractData.release;
+        const extractedRelease: DiscogsRelease = normalizeReleasePayload(extractData.release);
 
         // 2. Generate Ads locally in 0ms (reliable, zero rate-limit delay)
         const shopeePrice = calculateShopeePrice(pricing);
@@ -1526,7 +1547,7 @@ export default function App() {
     const id = existingListing ? existingListing.id : ('list_' + Date.now());
     setActiveListingId(id);
 
-    const barcode = existingListing?.barcode || `VD-${id.replace('list_', '').slice(-8)}`;
+    const barcode = existingListing?.barcode || `VD-${String(id || '').replace('list_', '').slice(-8)}`;
 
     // Ensure embedded base64 images don't exceed Firestore's 1MB document limit
     let safeCustomImages = [...customImages];
@@ -2623,7 +2644,7 @@ export default function App() {
 
                 // Immediately persist the manually registered item to local catalog + Firestore
                 const id = `list_${Date.now()}`;
-                const barcode = `VD-${id.replace('list_', '').slice(-8)}`;
+                const barcode = `VD-${String(id || '').replace('list_', '').slice(-8)}`;
                 const manualSavedListing: SavedListing = stripUndefined({
                   id,
                   release: newRel,

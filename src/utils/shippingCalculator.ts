@@ -36,7 +36,7 @@ export const STORE_ORIGIN = {
  * Fetch address details from ViaCEP with BrasilAPI fallback
  */
 export async function fetchAddressByCep(cep: string): Promise<CepAddress | null> {
-  const cleanCep = cep.replace(/\D/g, '');
+  const cleanCep = String(cep || '').replace(/\D/g, '');
   if (cleanCep.length !== 8) return null;
 
   // 1. Try ViaCEP
@@ -94,7 +94,7 @@ export interface CalculateShippingParams {
 export async function calculateCorreiosShipping(
   params: CalculateShippingParams
 ): Promise<CorreiosCalculationResult | null> {
-  const cleanCep = params.cep.replace(/\D/g, '');
+  const cleanCep = String(params?.cep || '').replace(/\D/g, '');
   if (cleanCep.length !== 8) return null;
 
   const itemsCount = params.itemsCount || 1;

@@ -153,7 +153,7 @@ export function exportToCSV(listings: SavedListing[], options: ExcelExportOption
   if (data.length === 0) return;
 
   const headers = Object.keys(data[0]);
-  const headerRow = headers.map(h => `"${h.replace(/"/g, '""')}"`).join(delimiter);
+  const headerRow = headers.map(h => `"${String(h ?? '').replace(/"/g, '""')}"`).join(delimiter);
 
   const rows = data.map((row) => {
     return headers.map((key) => {

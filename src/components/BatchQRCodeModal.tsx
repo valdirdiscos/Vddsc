@@ -99,7 +99,7 @@ export const BatchQRCodeModal: React.FC<BatchQRCodeModalProps> = ({
           elementId: `batch-label-${l.id}`,
           artist: l.release.artist,
           title: l.release.title,
-          barcode: l.barcode || `VD-${l.id.replace('list_', '').slice(-8)}`
+          barcode: l.barcode || `VD-${String(l.id || '').replace('list_', '').slice(-8)}`
         }));
 
       await exportBatchListingsToPdf(itemsToExport, {
@@ -239,7 +239,7 @@ export const BatchQRCodeModal: React.FC<BatchQRCodeModalProps> = ({
                           <span className="font-black text-[10px] uppercase tracking-wider">VALDIR DISCOS</span>
                         </div>
                         <span className="font-mono text-[9px] font-bold bg-slate-900 text-white px-1.5 py-0.2 rounded">
-                          {item.id.replace('list_', '')}
+                          {String(item.id || '').replace('list_', '')}
                         </span>
                       </div>
 

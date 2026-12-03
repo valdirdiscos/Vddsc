@@ -112,14 +112,14 @@ export function getListingFormatInfo(listingOrRelease?: SavedListing | DiscogsRe
   }
 
   const release: DiscogsRelease = 'release' in listingOrRelease ? listingOrRelease.release : listingOrRelease;
-  const formats = release.formats || [];
+  const formats = Array.isArray(release?.formats) ? release.formats : [];
   
-  const fmtNames = formats.map(f => (f.name || '').toLowerCase()).join(' ');
-  const fmtDescs = formats.flatMap(f => f.descriptions || []).map(d => d.toLowerCase()).join(' ');
+  const fmtNames = formats.map(f => String(f?.name || '').toLowerCase()).join(' ');
+  const fmtDescs = formats.flatMap(f => Array.isArray(f?.descriptions) ? f.descriptions : []).map(d => String(d || '').toLowerCase()).join(' ');
   const allFmtText = `${fmtNames} ${fmtDescs}`.trim();
   
-  const title = (release.title || '').toLowerCase();
-  const notes = (release.notes || '').toLowerCase();
+  const title = String(release?.title || '').toLowerCase();
+  const notes = String(release?.notes || '').toLowerCase();
   const fullText = `${allFmtText} ${title} ${notes}`;
 
   // 1. CD check
@@ -999,19 +999,19 @@ export function isVariousArtistsAlbum(
     artist = releaseOrArtist;
   } else if ('release' in releaseOrArtist) {
     const r = (releaseOrArtist as SavedListing).release;
-    artist = r.artist || '';
-    title = r.title || '';
-    if (r.formats) releaseFormats = r.formats;
-    if (r.tracklist) releaseTracks = r.tracklist;
+    artist = String(r?.artist || '');
+    title = String(r?.title || '');
+    if (Array.isArray(r?.formats)) releaseFormats = r.formats;
+    if (Array.isArray(r?.tracklist)) releaseTracks = r.tracklist;
   } else {
     const r = releaseOrArtist as DiscogsRelease;
-    artist = r.artist || '';
-    title = r.title || '';
-    if (r.formats) releaseFormats = r.formats;
-    if (r.tracklist) releaseTracks = r.tracklist;
+    artist = String(r?.artist || '');
+    title = String(r?.title || '');
+    if (Array.isArray(r?.formats)) releaseFormats = r.formats;
+    if (Array.isArray(r?.tracklist)) releaseTracks = r.tracklist;
   }
 
-  const cleanArtist = (artist || '').trim().toLowerCase();
+  const cleanArtist = String(artist || '').trim().toLowerCase();
 
   // Common VA artist representations
   const vaPatterns = [
@@ -1114,12 +1114,12 @@ export function detectReleaseParticularities(release?: DiscogsRelease | null) {
   }
 
   const isVA = isVariousArtistsAlbum(release);
-  const formats = release.formats || [];
-  const fmtNames = formats.map(f => (f.name || '').toLowerCase()).join(' ');
-  const fmtDescs = formats.flatMap(f => f.descriptions || []).map(d => d.toLowerCase()).join(' ');
+  const formats = Array.isArray(release.formats) ? release.formats : [];
+  const fmtNames = formats.map(f => String(f?.name || '').toLowerCase()).join(' ');
+  const fmtDescs = formats.flatMap(f => Array.isArray(f?.descriptions) ? f.descriptions : []).map(d => String(d || '').toLowerCase()).join(' ');
   const allFmtText = `${fmtNames} ${fmtDescs}`.toLowerCase();
-  const title = (release.title || '').toLowerCase();
-  const notes = (release.notes || '').toLowerCase();
+  const title = String(release.title || '').toLowerCase();
+  const notes = String(release.notes || '').toLowerCase();
   const full = `${allFmtText} ${title} ${notes}`;
 
   const isBoxSet =
@@ -1396,9 +1396,14 @@ export function formatLocationTag(drawer?: string | null): string {
  * - Enxuga termos de condição longos no Mercado Livre: "[APENAS DISCO/MÍDIA]" -> "[SEM CAPA]"
  * - Remove espaços duplos e colchetes duplicados/vazios
  */
+function escapeRegExp(str: string): string {
+  return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' | 'shopee' = 'mercadolivre'): string {
-  if (!title) return '';
-  let cleaned = title;
+  if (title === undefined || title === null) return '';
+  let cleaned = typeof title === 'string' ? title : String(title);
+  if (!cleaned) return '';
 
   // 1a. Converte qualquer tag com "Loc:" entre colchetes para código puro: [loc: cx01] -> [cx01]
   cleaned = cleaned.replace(/\[\s*(?:loc(?:aliza[çc][ãa]o)?|gav(?:eta)?|local)[\s:.-]*([^\]]+)\]/gi, '[$1]');
@@ -1504,15 +1509,17 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
  * - Remove quebras de linha em excesso (mais de 2 consecutivas)
  */
 export function cleanDescriptionRedundancies(description: string): string {
-  if (!description) return '';
-  let cleaned = description;
+  if (description === undefined || description === null) return '';
+  let cleaned = typeof description === 'string' ? description : String(description);
+  if (!cleaned) return '';
 
   // 1. Remove menções repetidas ao código de localização
   const locMatch = cleaned.match(/^📍\s*(\[[^\]]+\])\n*/);
   if (locMatch) {
     const locTag = locMatch[1];
     const rest = cleaned.substring(locMatch[0].length);
-    const cleanedRest = rest.replace(new RegExp(`📍\\s*\\${locTag}\\n*`, 'g'), '');
+    const escapedTag = escapeRegExp(locTag);
+    const cleanedRest = rest.replace(new RegExp(`📍\\s*${escapedTag}\\n*`, 'g'), '');
     cleaned = `${locMatch[0]}${cleanedRest}`;
   }
 
@@ -1594,16 +1601,16 @@ export function buildOptimizedTitle(params: {
   // Base do título
   let base = '';
   if (customBase) {
-    base = cleanTitleRedundancies(customBase, platform);
+    base = cleanTitleRedundancies(String(customBase), platform);
     // Remove qualquer prefixo já existente para não duplicar
-    base = base.replace(new RegExp(`^${prefix.trim()}\\s*`, 'i'), '').trim();
+    base = base.replace(new RegExp(`^${escapeRegExp(prefix.trim())}\\s*`, 'i'), '').trim();
     // Remove qualquer tag de loc já existente (colchetes ou solta no fim)
     base = base.replace(/\s*\[\s*(?:loc:?\s*)?[^\]]+\]\s*$/gi, '').trim();
     base = base.replace(/(?:[-–—]\s*)?\b(?:loc(?:aliza[çc][ãa]o)?|gav(?:eta)?|local)[\s:.-]*[a-zA-Z0-9_-]+\s*$/gi, '').trim();
   } else {
     // Monta base com Artista - Título
-    const cleanArt = (artist || '').trim();
-    const cleanTit = (title || '').trim();
+    const cleanArt = String(artist ?? '').trim();
+    const cleanTit = String(title ?? '').trim();
     const yearStr = (!isML && year) ? ` (${year})` : '';
 
     const isVA = isVariousArtistsAlbum(cleanArt) || /^(?:various(\s+artists)?|v[áa]rios(\s+artistas)?|v\.?a\.?|colet[âa]nea)\b/i.test(cleanArt);

@@ -22,8 +22,8 @@ export function formatDiscQRCodePayload(
   },
   options: QRCodePayloadOptions = { mode: 'full' }
 ): string {
-  const id = listing.id || 'ITEM-NOVO';
-  const barcode = listing.barcode || `VD-${id.replace('list_', '').slice(-8)}`;
+  const id = String(listing?.id || 'ITEM-NOVO');
+  const barcode = listing?.barcode || `VD-${id.replace('list_', '').slice(-8)}`;
   const artist = listing.release.artist || 'Artista Desconhecido';
   const title = listing.release.title || 'Álbum';
   const drawer = listing.drawer?.trim() || 'SEM_LOC';
@@ -259,7 +259,7 @@ export async function renderDiscLabelToCanvas(
   labelSize: 'standard' | 'compact' | 'minimal' = 'standard',
   qrCodeDataUrl?: string
 ): Promise<string> {
-  const itemId = (listing.id || 'ITEM-NOVO').replace('list_', '');
+  const itemId = String(listing?.id || 'ITEM-NOVO').replace('list_', '');
   const artist = (listing.release.artist || 'ARTISTA DESCONHECIDO').toUpperCase();
   const title = listing.release.title || 'Álbum';
   const drawer = (listing.drawer?.trim() || 'SEM_LOC').toUpperCase();
@@ -560,7 +560,7 @@ export async function renderThermalTicketToCanvas(
   },
   format: 'thermal-58mm' | 'thermal-80mm' | 'sticker-50x30' | 'sticker-60x40' = 'thermal-80mm'
 ): Promise<string> {
-  const itemId = (listing.id || 'ITEM-NOVO').replace('list_', '');
+  const itemId = String(listing?.id || 'ITEM-NOVO').replace('list_', '');
   const barcode = listing.barcode || `VD-${itemId.slice(-8)}`;
   const artist = (listing.release.artist || 'ARTISTA').toUpperCase();
   const title = listing.release.title || 'Álbum';

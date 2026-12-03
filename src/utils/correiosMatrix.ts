@@ -127,7 +127,7 @@ export function calculateCorreiosRates(
 ): CorreiosCalculationResult {
   const cleanUf = (destinationUf || 'RS').trim().toUpperCase();
   const cityLower = (destinationCity || '').toLowerCase();
-  const cleanCep = destinationCep.replace(/\D/g, '');
+  const cleanCep = String(destinationCep || '').replace(/\D/g, '');
 
   const isSantaMaria = 
     cityLower.includes('santa maria') || 

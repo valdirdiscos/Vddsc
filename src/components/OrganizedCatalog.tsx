@@ -894,9 +894,9 @@ export const OrganizedCatalog: React.FC<OrganizedCatalogProps> = ({
       const saleDate = new Date(details.soldAt).toLocaleDateString('pt-BR');
       return [
         saleDate,
-        `"${item.release.title.replace(/"/g, '""')}"`,
-        `"${item.release.artist.replace(/"/g, '""')}"`,
-        `"${(item.customerName || '').replace(/"/g, '""')}"`,
+        `"${String(item.release?.title ?? '').replace(/"/g, '""')}"`,
+        `"${String(item.release?.artist ?? '').replace(/"/g, '""')}"`,
+        `"${String(item.customerName || '').replace(/"/g, '""')}"`,
         details.platform.toUpperCase(),
         details.paymentMethod || 'N/A',
         (details.paymentStatus || 'pago').toUpperCase(),
@@ -2584,7 +2584,7 @@ Colecionar é preservar a história.`;
                       })()}
                       {selectedListing.drawer && (
                         <span className="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-100 font-extrabold px-2 py-0.5 rounded-md flex items-center gap-1">
-                          📍 [{selectedListing.drawer.replace(/^\[?loc[\s:-]*/i, '').replace(/\]$/, '').trim()}]
+                          📍 [{String(selectedListing.drawer).replace(/^\[?loc[\s:-]*/i, '').replace(/\]$/, '').trim()}]
                         </span>
                       )}
 

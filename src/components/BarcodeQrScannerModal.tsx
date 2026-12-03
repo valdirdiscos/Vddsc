@@ -138,20 +138,21 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
 
     // Strategy 1: Direct ID Match (e.g., list_1740000000000)
     if (parsed.id) {
+      const parsedIdClean = String(parsed.id).replace('list_', '');
       found = listings.find(l => 
         l.id === parsed.id || 
         l.id === `list_${parsed.id}` ||
-        l.id.replace('list_', '') === parsed.id.replace('list_', '')
+        String(l.id || '').replace('list_', '') === parsedIdClean
       );
     }
 
     // Strategy 2: Barcode Match (VD-XXXXXXXX, alphanumeric clean, suffix match)
     if (!found && (parsed.barcode || rawClean)) {
-      const targetBarcode = (parsed.barcode || rawClean).toUpperCase();
+      const targetBarcode = String(parsed.barcode || rawClean).toUpperCase();
       const targetClean = targetBarcode.replace(/[^A-Z0-9]/g, '');
 
       found = listings.find(l => {
-        const itemBarcode = (l.barcode || `VD-${l.id.replace('list_', '').slice(-8)}`).toUpperCase();
+        const itemBarcode = String(l.barcode || `VD-${String(l.id || '').replace('list_', '').slice(-8)}`).toUpperCase();
         const itemClean = itemBarcode.replace(/[^A-Z0-9]/g, '');
 
         if (itemBarcode === targetBarcode || itemClean === targetClean) return true;
@@ -163,15 +164,15 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
 
     // Strategy 3: Discogs Release ID match
     if (!found && parsed.discogsId) {
-      found = listings.find(l => `${l.release.id}` === parsed.discogsId);
+      found = listings.find(l => `${l.release?.id ?? ''}` === parsed.discogsId);
     }
 
     // Strategy 4: Catalog Number match (e.g. SMAS-2653, LP-001)
     if (!found && (parsed.catno || rawClean.length >= 3)) {
-      const targetCat = (parsed.catno || rawClean).toLowerCase().replace(/[\s-_/]/g, '');
+      const targetCat = String(parsed.catno || rawClean).toLowerCase().replace(/[\s-_/]/g, '');
       found = listings.find(l => {
-        if (!l.release.catno) return false;
-        const itemCat = l.release.catno.toLowerCase().replace(/[\s-_/]/g, '');
+        if (!l.release?.catno) return false;
+        const itemCat = String(l.release.catno).toLowerCase().replace(/[\s-_/]/g, '');
         return itemCat === targetCat || (targetCat.length >= 4 && itemCat.includes(targetCat));
       });
     }
@@ -180,8 +181,8 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
     if (!found && rawClean.length >= 4) {
       const q = rawClean.toLowerCase();
       found = listings.find(l => 
-        l.release.title.toLowerCase().includes(q) || 
-        l.release.artist.toLowerCase().includes(q)
+        String(l.release?.title || '').toLowerCase().includes(q) || 
+        String(l.release?.artist || '').toLowerCase().includes(q)
       );
     }
 
@@ -337,7 +338,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
   useEffect(() => {
     const targetListing = listings.find(l => l.id === testSelectedListingId) || listings[0];
     if (targetListing) {
-      const barcode = targetListing.barcode || `VD-${targetListing.id.replace('list_', '').slice(-8)}`;
+      const barcode = targetListing.barcode || `VD-${String(targetListing.id || '').replace('list_', '').slice(-8)}`;
       const payload = `VALDIR|${targetListing.id}|${barcode}|${targetListing.drawer || 'SEM_LOC'}|${targetListing.condition?.mediaCondition || 'VG+'}|R$ ${(targetListing.pricing?.basePriceBrl || 0).toFixed(2)}`;
       QRCode.toDataURL(payload, { width: 320, margin: 2, errorCorrectionLevel: 'M' })
         .then(url => setTestQrDataUrl(url))
@@ -960,7 +961,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
                     onClick={() => {
                       const target = listings.find(l => l.id === testSelectedListingId) || listings[0];
                       if (target) {
-                        const barcode = target.barcode || `VD-${target.id.replace('list_', '').slice(-8)}`;
+                        const barcode = target.barcode || `VD-${String(target.id || '').replace('list_', '').slice(-8)}`;
                         findListingFromScannedText(`VALDIR|${target.id}|${barcode}|${target.drawer || 'SEM_LOC'}`);
                       }
                     }}
@@ -1033,7 +1034,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
                   <div className="flex-1 space-y-1.5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-mono font-black bg-indigo-500/20 text-indigo-300 px-2.5 py-0.5 rounded-lg border border-indigo-500/30">
-                        {scannedListing.barcode || `VD-${scannedListing.id.replace('list_', '').slice(-8)}`}
+                        {scannedListing.barcode || `VD-${String(scannedListing.id || '').replace('list_', '').slice(-8)}`}
                       </span>
                       <span className="text-xs font-mono font-bold bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-lg border border-amber-500/30">
                         📍 GAVETA: {scannedListing.drawer || 'SEM GAVETA'}

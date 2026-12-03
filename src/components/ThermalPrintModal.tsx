@@ -78,7 +78,7 @@ export const ThermalPrintModal: React.FC<ThermalPrintModalProps> = ({
 
   if (!isOpen || !listing) return null;
 
-  const itemId = (listing.id || 'ITEM-NOVO').replace('list_', '');
+  const itemId = String(listing.id || 'ITEM-NOVO').replace('list_', '');
   const barcode = listing.barcode || `VD-${itemId.slice(-8)}`;
   const artist = (listing.release.artist || 'ARTISTA').toUpperCase();
   const title = listing.release.title || 'Álbum';

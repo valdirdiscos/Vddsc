@@ -460,7 +460,7 @@ export default function App() {
   const [release, setRelease] = useState<DiscogsRelease | null>(null);
   const [condition, setCondition] = useState<ConditionSelection>({
     mediaCondition: 'VG+',
-    mediaDetails: 'Mídia em ótimo estado. Poucos riscos superficiais normais de uso que não afetam a reprodução (toca sem pulos).',
+    mediaDetails: 'Mídia em muito bom estado (avaliação visual sob luz forte). Poucos riscos superficiais sutis de manuseio.',
     sleeveCondition: 'VG+',
     sleeveDetails: 'Capa conservada. Leves desgastes naturais nas pontas e bordas devido ao tempo de armazenamento.'
   });
@@ -1139,8 +1139,14 @@ export default function App() {
   const handleExtract = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMsg(null);
+    setActiveListingId(null);
+    setIsSavedSuccess(false);
     setRelease(null);
     setShopeeListing(null);
+    setMercadoLivreListing(null);
+    setCustomImages([]);
+    setActiveCover('');
 
     const payload: { url?: string; query?: string } = {};
     if (activeTab === 'url') {
@@ -1377,10 +1383,10 @@ export default function App() {
 
     const getPresetDetails = (media: string, sleeve: string) => {
       const mediaDetailsMap: Record<string, string> = {
-        'NM': 'Mídia em estado de nova, brilhante, sem nenhum sinal perceptível de uso. Excelente fidelidade sonora.',
-        'VG+': 'Mídia em ótimo estado. Poucos riscos superficiais normais de uso que não afetam a reprodução (toca sem pulos).',
-        'VG': 'Mídia muito bem conservada, com marcas normais de manuseio e uso contínuo que podem gerar leve chiado de fundo.',
-        'G+': 'Mídia com marcas visíveis e riscos mais evidentes que geram chiado de fundo perceptível, mas toca sem trancar.'
+        'NM': 'Mídia em estado de nova, brilhante, sem sinais perceptíveis sob luz forte.',
+        'VG+': 'Mídia em muito bom estado (avaliação visual sob luz forte). Poucos riscos superficiais sutis de manuseio.',
+        'VG': 'Mídia bem conservada (avaliação visual sob luz forte), com marcas leves de manuseio compatíveis com o tempo.',
+        'G+': 'Mídia com marcas e riscos visíveis sob luz forte de manuseio contínuo.'
       };
       const sleeveDetailsMap: Record<string, string> = {
         'NM': 'Capa praticamente nova, muito bem preservada, sem marcas evidentes ou desgaste de prateleira.',
@@ -1542,7 +1548,7 @@ export default function App() {
 
     const existingListing = activeListingId
       ? savedListings.find(l => l.id === activeListingId)
-      : savedListings.find(l => l.release.title === release.title && l.release.artist === release.artist);
+      : undefined;
 
     const id = existingListing ? existingListing.id : ('list_' + Date.now());
     setActiveListingId(id);

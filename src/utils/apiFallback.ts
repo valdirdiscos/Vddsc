@@ -136,6 +136,106 @@ function mapDiscogsReleasePayload(data: any): DiscogsRelease {
   };
 }
 
+function cleanClientPlaceholder(val: any): string {
+  const s = String(val ?? '').trim();
+  const lower = s.toLowerCase();
+  if (
+    !s ||
+    lower === 'n/a' ||
+    lower === 'na' ||
+    lower === 'independente' ||
+    lower === 'gravadora original' ||
+    lower === 'artista desconhecido' ||
+    lower === 'álbum desconhecido' ||
+    lower === 'album desconhecido' ||
+    lower === 'undefined' ||
+    lower === 'null'
+  ) {
+    return '';
+  }
+  return s;
+}
+
+function extractClientVolumeTokens(text: string): string[] {
+  const raw = String(text || '').toLowerCase();
+  const romanMap: Record<string, string> = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6' };
+  const tokens = new Set<string>();
+  const regex = /\b(?:vol(?:ume)?|parte|part|pt|disco|n[º°]?)\.?\s*(vi|iv|iii|ii|i|v|\d{1,2})\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(raw)) !== null) {
+    const tok = m[1].toLowerCase();
+    tokens.add(romanMap[tok] || String(parseInt(tok, 10) || tok));
+  }
+  return Array.from(tokens);
+}
+
+function isClientVolumeCompatible(requested: string, candidate: string): boolean {
+  const reqVols = extractClientVolumeTokens(requested);
+  if (reqVols.length === 0) return true;
+  const candVols = extractClientVolumeTokens(candidate);
+  if (candVols.length === 0) return false;
+  return reqVols.every(v => candVols.includes(v)) && candVols.every(v => reqVols.includes(v));
+}
+
+function selectBestMusicBrainzCandidate(queryText: string, candidates: any[]): any | null {
+  const stopWords = new Set(['the', 'and', 'for', 'com', 'sem', 'para', 'por', 'das', 'dos', 'del', 'una', 'one']);
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !stopWords.has(w));
+
+  const qTokens = norm(queryText);
+  if (qTokens.length === 0) return null;
+
+  let best: any = null;
+  let bestScore = -1;
+  for (const cand of candidates) {
+    const cTitle = String(cand?.title || '').trim();
+    const cArtist = (cand?.['artist-credit'] || []).map((a: any) => a.name).filter(Boolean).join(', ');
+    const cFull = `${cArtist} ${cTitle} ${cand?.disambiguation || ''}`.trim();
+    if (!cTitle || !isClientVolumeCompatible(queryText, cFull)) continue;
+
+    const cTokens = new Set(norm(cFull));
+    const matched = qTokens.filter((t) => cTokens.has(t)).length;
+    const ratio = matched / qTokens.length;
+    if ((qTokens.length >= 2 && ratio < 0.7) || (qTokens.length === 1 && ratio < 1)) continue;
+
+    let score = ratio * 100;
+    const mediaFmt = (cand?.media || []).map((m: any) => String(m?.format || '')).join(' ');
+    if (/vinyl|lp|12"/i.test(mediaFmt)) score += 15;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  return bestScore >= 65 ? best : null;
+}
+
+function parseClientArtistTitle(rawText: string, isSlug = false): { artist: string; title: string; year: string } {
+  let clean = String(rawText || '').trim();
+  const yearMatch = clean.match(/\b(19[4-9]\d|20[0-2]\d)\b/);
+  const year = yearMatch ? yearMatch[1] : '';
+  if (year) {
+    clean = clean.replace(new RegExp(`\\(?\\b${year}\\b\\)?`), ' ').replace(/\s+/g, ' ').trim();
+  }
+  const parts = clean.split(/\s+[-–—]\s+/);
+  if (parts.length >= 2 && parts[0].trim() && parts[1].trim()) {
+    return { artist: parts[0].trim(), title: parts.slice(1).join(' - ').trim(), year };
+  }
+  const volBoundary = clean.match(/^(.+?)\s+((?:vol(?:ume)?|parte|part|pt)\.?\s*(?:vi|iv|iii|ii|i|v|\d{1,2})\b.*)$/i);
+  if (volBoundary && !isSlug) {
+    const prefixWords = volBoundary[1].trim().split(/\s+/).filter(Boolean);
+    if (prefixWords.length >= 1 && prefixWords.length <= 3) {
+      return { artist: prefixWords.join(' '), title: volBoundary[2].trim(), year };
+    }
+  }
+  return { artist: '', title: clean || 'Disco', year };
+}
+
 export function normalizeReleasePayload(raw: any): DiscogsRelease {
   const safeFormats = Array.isArray(raw?.formats) && raw.formats.length > 0
     ? raw.formats.map((f: any) => ({
@@ -158,20 +258,12 @@ export function normalizeReleasePayload(raw: any): DiscogsRelease {
 
   return {
     id: String(raw?.id ?? `discogs_${Date.now()}`),
-    title: typeof raw?.title === 'string'
-      ? (raw.title || 'Álbum')
-      : (raw?.title != null ? String(raw.title) : 'Álbum'),
-    artist: typeof raw?.artist === 'string'
-      ? (raw.artist || 'Artista Desconhecido')
-      : (raw?.artist != null ? String(raw.artist) : 'Artista Desconhecido'),
+    title: cleanClientPlaceholder(raw?.title) || 'Disco',
+    artist: cleanClientPlaceholder(raw?.artist),
     ...(raw?.artistId !== undefined && raw?.artistId !== null ? { artistId: raw.artistId } : {}),
-    label: typeof raw?.label === 'string'
-      ? (raw.label || 'Independente')
-      : (raw?.label != null ? String(raw.label) : 'Independente'),
-    catno: typeof raw?.catno === 'string'
-      ? (raw.catno || 'N/A')
-      : (raw?.catno != null ? String(raw.catno) : 'N/A'),
-    year: raw?.year != null ? String(raw.year) : '',
+    label: cleanClientPlaceholder(raw?.label),
+    catno: cleanClientPlaceholder(raw?.catno),
+    year: cleanClientPlaceholder(raw?.year),
     country: typeof raw?.country === 'string'
       ? (raw.country || 'Brasil')
       : (raw?.country != null ? String(raw.country) : 'Brasil'),
@@ -180,7 +272,7 @@ export function normalizeReleasePayload(raw: any): DiscogsRelease {
     formats: safeFormats,
     tracklist: safeTracklist,
     coverImage: typeof raw?.coverImage === 'string' ? raw.coverImage : '',
-    notes: typeof raw?.notes === 'string' ? raw.notes : (raw?.notes != null ? String(raw.notes) : ''),
+    notes: typeof raw?.notes === 'string' && raw.notes.trim().toLowerCase() !== 'undefined' ? raw.notes : '',
     ...(typeof raw?.lowestPriceUsd === 'number' ? { lowestPriceUsd: raw.lowestPriceUsd } : {}),
     ...(typeof raw?.isManual === 'boolean' ? { isManual: raw.isManual } : {}),
     ...(typeof raw?.artistBio === 'string' ? { artistBio: raw.artistBio } : {})
@@ -304,53 +396,52 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
       } catch {}
     }
 
-    // If URL has a descriptive slug, try MusicBrainz or create an instant editable draft instead of failing
+    // If URL has a descriptive slug, try MusicBrainz with strict volume/title match or create a clean draft
     const slugHint = extractSlugHint(cleanUrl);
     if (slugHint) {
       try {
-        const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(slugHint)}&limit=1&fmt=json`;
+        const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(slugHint)}&limit=8&fmt=json`;
         const mbRes = await fetchWithTimeout(mbUrl, { headers: { Accept: 'application/json' } }, 4000);
         if (mbRes.ok) {
           const mbJson = await mbRes.json();
-          const first = mbJson?.releases?.[0];
-          if (first) {
-            const artist = first['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || 'Artista';
-            const title = first.title || slugHint;
+          const best = selectBestMusicBrainzCandidate(slugHint, Array.isArray(mbJson?.releases) ? mbJson.releases : []);
+          if (best) {
+            const artist = best['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || '';
+            const title = best.title || slugHint;
             return cacheAndReturn({
-              id: releaseId || `mb_${first.id || Date.now()}`,
+              id: releaseId || `mb_${best.id || Date.now()}`,
               title,
               artist,
-              year: first.date ? String(first.date).slice(0, 4) : '',
-              label: first['label-info']?.[0]?.label?.name || 'Independente',
-              catno: first['label-info']?.[0]?.['catalog-number'] || 'N/A',
-              country: first.country || 'Brasil',
+              year: best.date ? String(best.date).slice(0, 4) : '',
+              label: best['label-info']?.[0]?.label?.name || '',
+              catno: best['label-info']?.[0]?.['catalog-number'] || '',
+              country: best.country || 'Brasil',
               genres: [],
               styles: [],
               formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
               tracklist: [],
-              coverImage: first.id ? `https://coverartarchive.org/release/${first.id}/front-500` : '',
+              coverImage: best.id ? `https://coverartarchive.org/release/${best.id}/front-500` : '',
               notes: 'Metadados obtidos via catálogo MusicBrainz.'
             });
           }
         }
       } catch {}
 
-      const parts = slugHint.split(/\s+[-–—]\s+/);
-      const words = slugHint.split(/\s+/).filter(Boolean);
+      const parsedSlug = parseClientArtistTitle(slugHint, true);
       return cacheAndReturn({
         id: releaseId || `discogs_${Date.now()}`,
-        title: parts.length >= 2 ? parts.slice(1).join(' - ').trim() : (words.length >= 3 ? words.slice(2).join(' ') : slugHint),
-        artist: parts.length >= 2 ? parts[0].trim() : (words.length >= 3 ? words.slice(0, 2).join(' ') : (words[0] || 'Artista')),
-        year: '',
-        label: 'Independente',
-        catno: 'N/A',
+        title: parsedSlug.title,
+        artist: parsedSlug.artist,
+        year: parsedSlug.year,
+        label: '',
+        catno: '',
         country: 'Brasil',
         genres: [],
         styles: [],
         formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
         tracklist: [],
         coverImage: '',
-        notes: 'Discogs momentaneamente congestionado — pré-preenchido pelo link para edição rápida.',
+        notes: '',
         isManual: true
       });
     }
@@ -360,28 +451,25 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
   const searchQuery = payload.query || (!/^https?:\/\//i.test(payload.url || '') && !/discogs\.com/i.test(payload.url || '') && !/^\s*(\[?[rm]?\d+\]?)\s*$/i.test(payload.url || '') ? payload.url : '');
   if (searchQuery) {
     try {
-      const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(searchQuery)}&limit=1&fmt=json`;
+      const mbUrl = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(searchQuery)}&limit=8&fmt=json`;
       const mbRes = await fetchWithTimeout(mbUrl, { headers: { Accept: 'application/json' } }, 4500);
       if (mbRes.ok) {
         const mbJson = await mbRes.json();
-        const first = mbJson?.releases?.[0];
-        if (first) {
-          const artist =
-            first['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') ||
-            searchQuery.split('-')[0]?.trim() ||
-            'Artista';
-          const title = first.title || searchQuery.split('-').slice(1).join('-').trim() || searchQuery;
-          const coverImage = first.id
-            ? `https://coverartarchive.org/release/${first.id}/front-500`
+        const best = selectBestMusicBrainzCandidate(searchQuery, Array.isArray(mbJson?.releases) ? mbJson.releases : []);
+        if (best) {
+          const artist = best['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || '';
+          const title = best.title || searchQuery;
+          const coverImage = best.id
+            ? `https://coverartarchive.org/release/${best.id}/front-500`
             : '';
           return cacheAndReturn({
-            id: `mb_${first.id || Date.now()}`,
+            id: `mb_${best.id || Date.now()}`,
             title,
             artist,
-            year: first.date ? String(first.date).slice(0, 4) : '',
-            label: first['label-info']?.[0]?.label?.name || 'Independente',
-            catno: first['label-info']?.[0]?.['catalog-number'] || 'N/A',
-            country: first.country || 'Brasil',
+            year: best.date ? String(best.date).slice(0, 4) : '',
+            label: best['label-info']?.[0]?.label?.name || '',
+            catno: best['label-info']?.[0]?.['catalog-number'] || '',
+            country: best.country || 'Brasil',
             genres: [],
             styles: [],
             formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
@@ -393,24 +481,22 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
       }
     } catch {}
 
-    // Last-resort clean programmatic draft so query registration never fails
-    const parts = searchQuery.split(/\s+[-–—]\s+/);
-    const artist = parts.length >= 2 ? parts[0].trim() : 'Artista';
-    const title = parts.length >= 2 ? parts.slice(1).join(' - ').trim() : searchQuery.trim();
+    // Last-resort clean programmatic draft so query registration never invents wrong volume or fake fields
+    const parsedQuery = parseClientArtistTitle(searchQuery, false);
     return cacheAndReturn({
       id: `manual_${Date.now()}`,
-      title,
-      artist,
-      year: '',
-      label: 'Independente',
-      catno: 'N/A',
+      title: parsedQuery.title,
+      artist: parsedQuery.artist,
+      year: parsedQuery.year,
+      label: '',
+      catno: '',
       country: 'Brasil',
-      genres: ['Música'],
+      genres: [],
       styles: [],
       formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
       tracklist: [],
       coverImage: '',
-      notes: 'Rascunho criado localmente para edição rápida.'
+      notes: ''
     });
   }
 

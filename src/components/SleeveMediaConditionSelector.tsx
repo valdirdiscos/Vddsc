@@ -32,29 +32,40 @@ export const SleeveMediaConditionSelector: React.FC<SleeveMediaConditionSelector
   const mediaConditions = isCdDvd ? GOLDMINE_CD_MEDIA : GOLDMINE_VINYL_MEDIA;
   const sleeveConditions = isCdDvd ? GOLDMINE_CD_SLEEVE : GOLDMINE_VINYL_SLEEVE;
 
-  // Sync / update defaults if the selected condition is empty or invalid for the active list
+  // Sync / update defaults if the selected condition is empty, invalid, or belongs to the opposite format (CD text on Vinyl or Vinyl text on CD)
   useEffect(() => {
     let updated = false;
     const newCond = { ...condition };
 
-    if (!mediaConditions.some(c => c.code === condition.mediaCondition)) {
-      newCond.mediaCondition = 'VG+';
-      const condObj = mediaConditions.find(c => c.code === 'VG+');
-      newCond.mediaDetails = condObj ? condObj.description.split('.')[0] : '';
+    const mediaText = (condition.mediaDetails || '').toLowerCase();
+    const sleeveText = (condition.sleeveDetails || '').toLowerCase();
+
+    const mediaLooksCd = /\bcd\b|mídia óptica|laser rot|superfície espelhada|superfície legível de leitura/i.test(mediaText);
+    const mediaLooksVinyl = /\bvinil\b|hairlines|sulco|agulha|chiado|ringwear/i.test(mediaText);
+
+    const sleeveLooksCd = /caixinha de acrílico|caixa de acrílico|case dimples|encarte \(booklet\)|dente da caixinha|dente do estojo/i.test(sleeveText);
+    const sleeveLooksVinyl = /\bcapa\b|ringwear|marca de anel|lombada/i.test(sleeveText) && !sleeveLooksCd;
+
+    const targetMediaCode = mediaConditions.some(c => c.code === condition.mediaCondition) ? condition.mediaCondition : 'VG+';
+    if (!mediaConditions.some(c => c.code === condition.mediaCondition) || (!isCdDvd && mediaLooksCd) || (isCdDvd && mediaLooksVinyl)) {
+      newCond.mediaCondition = targetMediaCode;
+      const condObj = mediaConditions.find(c => c.code === targetMediaCode);
+      newCond.mediaDetails = condObj ? condObj.description : '';
       updated = true;
     }
 
-    if (!sleeveConditions.some(c => c.code === condition.sleeveCondition)) {
-      newCond.sleeveCondition = 'VG+';
-      const condObj = sleeveConditions.find(c => c.code === 'VG+');
-      newCond.sleeveDetails = condObj ? condObj.description.split('.')[0] : '';
+    const targetSleeveCode = sleeveConditions.some(c => c.code === condition.sleeveCondition) ? condition.sleeveCondition : 'VG+';
+    if (!sleeveConditions.some(c => c.code === condition.sleeveCondition) || (!isCdDvd && sleeveLooksCd) || (isCdDvd && sleeveLooksVinyl)) {
+      newCond.sleeveCondition = targetSleeveCode;
+      const condObj = sleeveConditions.find(c => c.code === targetSleeveCode);
+      newCond.sleeveDetails = condObj ? condObj.description : '';
       updated = true;
     }
 
     if (updated) {
       onChange(newCond);
     }
-  }, [isCdDvd]);
+  }, [isCdDvd, condition.mediaCondition, condition.sleeveCondition, condition.mediaDetails, condition.sleeveDetails]);
 
   const handleMediaCondChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const code = e.target.value;
@@ -143,8 +154,8 @@ export const SleeveMediaConditionSelector: React.FC<SleeveMediaConditionSelector
           value={condition.mediaDetails}
           onChange={(e) => onChange({ ...condition, mediaDetails: e.target.value })}
           placeholder={isCdDvd 
-            ? "Ex: Sem riscos de leitura, mídia brilhante impecável. Toca perfeitamente." 
-            : "Ex: Toca perfeitamente, sem chiados ou pulos. Pouquíssimos risquinhos superficiais."}
+            ? "Ex: Mídia brilhante e sem riscos visíveis sob luz forte." 
+            : "Ex: Vinil brilhante, pouquíssimos risquinhos superficiais visíveis sob luz forte."}
           className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 placeholder-slate-400"
           rows={2}
         />

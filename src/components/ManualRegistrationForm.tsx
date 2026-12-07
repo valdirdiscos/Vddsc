@@ -51,7 +51,7 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
 }) => {
   const [artist, setArtist] = useState('');
   const [title, setTitle] = useState('');
-  const [year, setYear] = useState(new Date().getFullYear().toString());
+  const [year, setYear] = useState('');
   const [label, setLabel] = useState('');
   const [catno, setCatno] = useState('');
   const [country, setCountry] = useState('Brasil');
@@ -279,9 +279,9 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
       id: `manual_${Date.now()}`,
       artist: artist.trim(),
       title: title.trim(),
-      year: year.trim() || new Date().getFullYear().toString(),
-      label: label.trim() || 'Independente',
-      catno: catno.trim() || 'VD-001',
+      year: year.trim(),
+      label: label.trim(),
+      catno: catno.trim(),
       country: country.trim() || 'Brasil',
       genres: selectedGenres.length > 0 ? selectedGenres : ['Música Brasileira', 'Vinil'],
       styles: selectedStyles.length > 0 ? selectedStyles : [],
@@ -290,14 +290,9 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
         qty: '1',
         descriptions: mediaFormat.split(',').map(s => s.trim())
       }],
-      tracklist: parsedTracks.length > 0 ? parsedTracks : [
-        { position: 'A1', title: 'Lado A - Faixa 1', duration: '03:30' },
-        { position: 'A2', title: 'Lado A - Faixa 2', duration: '03:45' },
-        { position: 'B1', title: 'Lado B - Faixa 1', duration: '04:10' },
-        { position: 'B2', title: 'Lado B - Faixa 2', duration: '03:20' }
-      ],
-      coverImage: coverImage || 'https://images.unsplash.com/photo-1539185441755-769473a23570?w=600&auto=format&fit=crop&q=80',
-      notes: customDescription.trim() || 'Disco da coleção Valdir Discos.',
+      tracklist: parsedTracks,
+      coverImage: coverImage || '',
+      notes: customDescription.trim(),
       lowestPriceUsd: finalSalePrice,
       isManual: true
     };

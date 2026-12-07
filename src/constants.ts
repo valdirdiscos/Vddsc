@@ -45,25 +45,25 @@ export const GOLDMINE_VINYL_MEDIA: ConditionOption[] = [
   {
     code: 'VG',
     name: 'Very Good (VG) - Vinil',
-    description: 'Bom Estado. Apresenta riscos visíveis e chiado suave ou estalos leves em trechos silenciosos, mas toca totalmente sem pular.',
+    description: 'Bom Estado (avaliação visual sob luz forte). Apresenta riscos superficiais visíveis que podem causar chiado suave ou estalos ocasionais em trechos silenciosos.',
     vibe: 'bg-amber-50 text-amber-700 border-amber-200'
   },
   {
     code: 'G+',
     name: 'Good Plus (G+) - Vinil',
-    description: 'Regular. Bastante tocado, sem brilho original, com estalos e chiados contínuos que podem sobressair, mas toca sem pular.',
+    description: 'Regular (avaliação visual sob luz forte). Mídia bastante manuseada, sem brilho original, com marcas e riscos visíveis que geram estalos ou chiados contínuos.',
     vibe: 'bg-orange-50 text-orange-700 border-orange-200'
   },
   {
     code: 'G',
     name: 'Good (G) - Vinil',
-    description: 'Bastante Desgastado. Toca com ruídos constantes de agulha, mas sem pular ou travar.',
+    description: 'Bastante Desgastado (avaliação visual sob luz forte). Mídia com desgaste acentuado e muitos riscos visíveis que provocam ruídos constantes.',
     vibe: 'bg-red-50 text-red-700 border-red-200'
   },
   {
     code: 'F/P',
     name: 'Fair / Poor (F/P) - Vinil',
-    description: 'Ruim. Disco severamente riscado que pode pular, travar ou repetir faixas. Indicado apenas para decoração ou acervo histórico.',
+    description: 'Ruim. Disco severamente riscado ou avariado. Indicado apenas para decoração, coleção parcial ou acervo histórico.',
     vibe: 'bg-rose-50 text-rose-700 border-rose-200'
   },
   {
@@ -147,13 +147,13 @@ export const GOLDMINE_CD_MEDIA: ConditionOption[] = [
   {
     code: 'EX',
     name: 'Excellent (EX / VG++) - CD',
-    description: 'Excelente. Pouquíssimas marcas superficiais extremamente finas e localizadas que não afetam em nada a reprodução digital.',
+    description: 'Excelente. Pouquíssimas marcas superficiais extremamente finas e localizadas que não comprometem a integridade da mídia.',
     vibe: 'bg-cyan-50 text-cyan-700 border-cyan-200'
   },
   {
     code: 'VG+',
     name: 'Very Good Plus (VG+) - CD',
-    description: 'Muito Bom Estado. Poucos riscos superficiais leves de manuseio. Toca perfeitamente do início ao fim sem saltar.',
+    description: 'Muito Bom Estado (avaliação visual sob luz forte). Poucos riscos superficiais leves de manuseio na superfície espelhada.',
     vibe: 'bg-blue-50 text-blue-700 border-blue-200'
   },
   {

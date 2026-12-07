@@ -1470,8 +1470,11 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
   cleaned = cleaned.replace(/(\[APENAS DISCO\])\s*\[APENAS DISCO\]/gi, '$1');
   cleaned = cleaned.replace(/\b(NOVO LACRADO)\s+NOVO LACRADO\b/gi, '$1');
 
-  // 6. Remove anos duplicados: "(1986) (1986)" -> "(1986)", "(1986) 1986" -> "(1986)"
+  // 6. Remove anos duplicados e marcadores vazios como (N/A), (Desconhecido), ()
   cleaned = cleaned.replace(/\((\d{4})\)\s*(?:\(\1\)|\1)/g, '($1)');
+  cleaned = cleaned.replace(/\(\s*(?:n\/a|na|desconhecid[oa]|sem\s+ano|independente|gravadora\s+original)\s*\)/gi, '');
+  cleaned = cleaned.replace(/\b(?:n\/a|artista\s+desconhecido|álbum\s+desconhecido|album\s+desconhecido|gravadora\s+original)\b/gi, '');
+  cleaned = cleaned.replace(/\(\s*\)/g, '');
 
   // 7. Remove colchetes vazios ou duplicados em qualquer lugar do título
   cleaned = cleaned.replace(/\[\s*\]/g, '');
@@ -1493,6 +1496,7 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
 
   // 8. Normaliza hífens e pontuação redundante
   cleaned = cleaned.replace(/\s*[-–—]\s*[-–—]\s*/g, ' - ');
+  cleaned = cleaned.replace(/^(LP|CD|DVD|K7|Fita\s+K7|Compacto(?:\s+7")?|Single(?:\s+12")?|Vinil(?:\s+10")?)\s*[-–—]+\s*/i, '$1 ');
   cleaned = cleaned.replace(/\s*[-–—]\s*$/g, '');
 
   // 9. Normaliza espaços múltiplos
@@ -1608,10 +1612,14 @@ export function buildOptimizedTitle(params: {
     base = base.replace(/\s*\[\s*(?:loc:?\s*)?[^\]]+\]\s*$/gi, '').trim();
     base = base.replace(/(?:[-–—]\s*)?\b(?:loc(?:aliza[çc][ãa]o)?|gav(?:eta)?|local)[\s:.-]*[a-zA-Z0-9_-]+\s*$/gi, '').trim();
   } else {
-    // Monta base com Artista - Título
-    const cleanArt = String(artist ?? '').trim();
-    const cleanTit = String(title ?? '').trim();
-    const yearStr = (!isML && year) ? ` (${year})` : '';
+    // Monta base com Artista - Título sem placeholders
+    const rawArt = String(artist ?? '').trim();
+    const rawTit = String(title ?? '').trim();
+    const cleanArt = /^(artista\s+desconhecido|desconhecido|n\/a|undefined|null)$/i.test(rawArt) ? '' : rawArt;
+    const cleanTit = /^(álbum\s+desconhecido|album\s+desconhecido|desconhecido|n\/a|undefined|null)$/i.test(rawTit) ? '' : rawTit;
+    const rawYearStr = String(year ?? '').trim();
+    const validYear = /^\d{4}$/.test(rawYearStr) ? rawYearStr : '';
+    const yearStr = (!isML && validYear) ? ` (${validYear})` : '';
 
     const isVA = isVariousArtistsAlbum(cleanArt) || /^(?:various(\s+artists)?|v[áa]rios(\s+artistas)?|v\.?a\.?|colet[âa]nea)\b/i.test(cleanArt);
     if (isVA) {

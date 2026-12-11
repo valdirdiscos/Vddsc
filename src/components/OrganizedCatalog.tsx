@@ -24,6 +24,7 @@ import { ThermalPrintModal } from './ThermalPrintModal';
 import { LoteRegistrationForm } from './LoteRegistrationForm';
 import { ExportCatalogModal } from './ExportCatalogModal';
 import { CorreiosDeclarationModal } from './CorreiosDeclarationModal';
+import { CoverArtImg } from './CoverArtImg';
 
 interface OrganizedCatalogProps {
   listings: SavedListing[];
@@ -1337,15 +1338,18 @@ Colecionar é preservar a história.`;
                           <td className="py-2.5 px-3 text-center">
                             <div 
                               onClick={() => setSelectedListing(item)} 
-                              className="w-10 h-10 rounded-lg overflow-hidden bg-slate-900 mx-auto cursor-pointer border border-slate-200 shrink-0"
+                              className="w-10 h-10 rounded-lg overflow-hidden bg-slate-900 mx-auto cursor-pointer border border-slate-200 shrink-0 flex items-center justify-center"
                             >
-                              {cover ? (
-                                <img src={cover} alt={item.release.title} className="w-full h-full object-cover" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center text-slate-400">
-                                  <Disc className="h-4 w-4" />
-                                </div>
-                              )}
+                              <CoverArtImg
+                                src={cover}
+                                alt={item.release.title}
+                                className="w-full h-full object-cover"
+                                fallback={
+                                  <div className="w-full h-full flex items-center justify-center text-slate-400">
+                                    <Disc className="h-4 w-4" />
+                                  </div>
+                                }
+                              />
                             </div>
                           </td>
 
@@ -1646,29 +1650,17 @@ Colecionar é preservar a história.`;
                   >
                     {/* Visual Cover Header */}
                     <div className={`relative ${isCompact ? 'h-[115px]' : 'h-[155px]'} bg-slate-50 border-b border-slate-200 flex items-center justify-center overflow-hidden`}>
-                      {item.customImages && item.customImages.length > 0 && item.customImages[0] && item.customImages[0].trim() !== '' ? (
-                        <img
-                          src={item.customImages[0]}
-                          alt={item.release.title}
-                          className="absolute inset-0 h-full w-full object-cover"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : item.release.coverImage && item.release.coverImage.trim() !== '' ? (
-                        <img
-                          src={item.release.coverImage}
-                          alt={item.release.title}
-                          className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center gap-1.5 text-slate-300">
-                          {getFormatIcon(formatName, isCompact ? "h-8 w-8" : "h-10 w-10")}
-                          <span className="text-[10px] font-bold uppercase">{formatName}</span>
-                        </div>
-                      )}
+                      <CoverArtImg
+                        src={(item.customImages && item.customImages.length > 0 && item.customImages[0]?.trim()) || item.release.coverImage}
+                        alt={item.release.title}
+                        className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        fallback={
+                          <div className="flex flex-col items-center gap-1.5 text-slate-300">
+                            {getFormatIcon(formatName, isCompact ? "h-8 w-8" : "h-10 w-10")}
+                            <span className="text-[10px] font-bold uppercase">{formatName}</span>
+                          </div>
+                        }
+                      />
 
                       {/* Overlays - Bottom Bar */}
                       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent p-2.5 flex items-end justify-between text-white">
@@ -2549,25 +2541,16 @@ Colecionar é preservar a história.`;
                 <div className="flex flex-col sm:flex-row gap-5">
                   {/* Big Cover art */}
                   <div className="relative h-44 w-44 bg-slate-100 rounded-2xl overflow-hidden flex-shrink-0 border border-slate-200 shadow-md">
-                    {selectedListing.customImages && selectedListing.customImages.length > 0 && selectedListing.customImages[0] && selectedListing.customImages[0].trim() !== '' ? (
-                      <img
-                        src={selectedListing.customImages[0]}
-                        alt={selectedListing.release.title}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : selectedListing.release.coverImage && selectedListing.release.coverImage.trim() !== '' ? (
-                      <img
-                        src={selectedListing.release.coverImage}
-                        alt={selectedListing.release.title}
-                        className="h-full w-full object-cover"
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center justify-center h-full text-slate-300">
-                        <Disc className="h-12 w-12" />
-                      </div>
-                    )}
+                    <CoverArtImg
+                      src={(selectedListing.customImages && selectedListing.customImages.length > 0 && selectedListing.customImages[0]?.trim()) || selectedListing.release.coverImage}
+                      alt={selectedListing.release.title}
+                      className="h-full w-full object-cover"
+                      fallback={
+                        <div className="flex flex-col items-center justify-center h-full text-slate-300">
+                          <Disc className="h-12 w-12" />
+                        </div>
+                      }
+                    />
                   </div>
 
                   {/* Meta data list */}

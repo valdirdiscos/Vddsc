@@ -1553,6 +1553,133 @@ export function cleanDescriptionRedundancies(description: string): string {
  * Gera ou ajusta um título otimizado e estritamente limpo de redundâncias,
  * garantindo que a localização esteja no final (se existir) SEM a palavra "LOC:".
  */
+const NON_IMPORTED_COUNTRY_TOKENS = new Set([
+  '',
+  'brasil',
+  'brazil',
+  'br',
+  'nacional',
+  'desconhecido',
+  'unknown',
+  'n/a',
+  'na',
+  'não informado',
+  'nao informado',
+  'indefinido',
+  'not specified',
+  'xw',
+  'xu',
+  'xx',
+  'worldwide',
+  'global',
+  'undefined',
+  'null'
+]);
+
+export function normalizeCountryName(country?: string | null): string {
+  const raw = String(country ?? '').trim();
+  if (!raw) return 'Brasil';
+  const lower = raw.toLowerCase();
+  if (NON_IMPORTED_COUNTRY_TOKENS.has(lower)) {
+    return 'Brasil';
+  }
+  const upper = raw.toUpperCase();
+  if (upper === 'US' || upper === 'USA' || upper === 'UNITED STATES' || upper === 'EUA' || upper === 'ESTADOS UNIDOS') {
+    return 'EUA';
+  }
+  if (upper === 'GB' || upper === 'UK' || upper === 'UNITED KINGDOM' || upper === 'REINO UNIDO' || upper === 'ENGLAND' || upper === 'INGLATERRA') {
+    return 'Reino Unido';
+  }
+  if (upper === 'NL' || upper === 'NETHERLANDS' || upper === 'HOLLAND' || upper === 'HOLANDA' || upper === 'PAÍSES BAIXOS' || upper === 'PAISES BAIXOS') {
+    return 'Holanda';
+  }
+  if (upper === 'DE' || upper === 'GERMANY' || upper === 'ALEMANHA') {
+    return 'Alemanha';
+  }
+  if (upper === 'JP' || upper === 'JAPAN' || upper === 'JAPÃO' || upper === 'JAPAO') {
+    return 'Japão';
+  }
+  if (upper === 'FR' || upper === 'FRANCE' || upper === 'FRANÇA' || upper === 'FRANCA') {
+    return 'França';
+  }
+  if (upper === 'IT' || upper === 'ITALY' || upper === 'ITÁLIA' || upper === 'ITALIA') {
+    return 'Itália';
+  }
+  if (upper === 'ES' || upper === 'SPAIN' || upper === 'ESPANHA') {
+    return 'Espanha';
+  }
+  if (upper === 'PT' || upper === 'PORTUGAL') {
+    return 'Portugal';
+  }
+  if (upper === 'CA' || upper === 'CANADA' || upper === 'CANADÁ') {
+    return 'Canadá';
+  }
+  if (upper === 'AR' || upper === 'ARGENTINA') {
+    return 'Argentina';
+  }
+  if (upper === 'MX' || upper === 'MEXICO' || upper === 'MÉXICO') {
+    return 'México';
+  }
+  if (upper === 'EU' || upper === 'XE' || upper === 'EUROPE' || upper === 'EUROPA') {
+    return 'Europa';
+  }
+  return raw;
+}
+
+export function isImportedCountry(country?: string | null): boolean {
+  if (!country) return false;
+  const clean = String(country).trim().toLowerCase();
+  return !NON_IMPORTED_COUNTRY_TOKENS.has(clean);
+}
+
+export function getImportTag(country?: string | null): string {
+  if (!isImportedCountry(country)) return '';
+  const clean = String(country).trim().toUpperCase();
+  if (clean === 'US' || clean === 'USA' || clean === 'UNITED STATES' || clean === 'ESTADOS UNIDOS' || clean === 'EUA') {
+    return 'IMPORTADO EUA';
+  }
+  if (clean === 'GB' || clean === 'UK' || clean === 'UNITED KINGDOM' || clean === 'REINO UNIDO' || clean === 'ENGLAND' || clean === 'INGLATERRA') {
+    return 'IMPORTADO UK';
+  }
+  if (clean === 'JP' || clean === 'JAPAN' || clean === 'JAPÃO' || clean === 'JAPAO') {
+    return 'IMPORTADO JAPÃO';
+  }
+  if (clean === 'DE' || clean === 'GERMANY' || clean === 'ALEMANHA') {
+    return 'IMPORTADO ALEMANHA';
+  }
+  if (clean === 'NL' || clean === 'NETHERLANDS' || clean === 'HOLLAND' || clean === 'HOLANDA' || clean === 'PAÍSES BAIXOS' || clean === 'PAISES BAIXOS') {
+    return 'IMPORTADO HOLANDA';
+  }
+  if (clean === 'EU' || clean === 'XE' || clean === 'EUROPE' || clean === 'EUROPA') {
+    return 'IMPORTADO EUROPA';
+  }
+  if (clean === 'FR' || clean === 'FRANCE' || clean === 'FRANÇA' || clean === 'FRANCA') {
+    return 'IMPORTADO FRANÇA';
+  }
+  if (clean === 'IT' || clean === 'ITALY' || clean === 'ITÁLIA' || clean === 'ITALIA') {
+    return 'IMPORTADO ITÁLIA';
+  }
+  if (clean === 'ES' || clean === 'SPAIN' || clean === 'ESPANHA') {
+    return 'IMPORTADO ESPANHA';
+  }
+  if (clean === 'PT' || clean === 'PORTUGAL') {
+    return 'IMPORTADO PORTUGAL';
+  }
+  if (clean === 'CA' || clean === 'CANADA' || clean === 'CANADÁ') {
+    return 'IMPORTADO CANADÁ';
+  }
+  if (clean === 'AR' || clean === 'ARGENTINA') {
+    return 'IMPORTADO ARGENTINA';
+  }
+  if (clean === 'MX' || clean === 'MEXICO' || clean === 'MÉXICO') {
+    return 'IMPORTADO MÉXICO';
+  }
+  if (clean.length <= 12) {
+    return `IMPORTADO ${clean}`;
+  }
+  return 'IMPORTADO';
+}
+
 export function buildOptimizedTitle(params: {
   artist: string;
   title: string;
@@ -1562,6 +1689,7 @@ export function buildOptimizedTitle(params: {
   isOnlySleeve?: boolean;
   isOnlyMedia?: boolean;
   isMint?: boolean;
+  importTag?: string;
   year?: string | number | null;
   customBase?: string;
 }): string {
@@ -1574,6 +1702,7 @@ export function buildOptimizedTitle(params: {
     isOnlySleeve,
     isOnlyMedia,
     isMint,
+    importTag,
     year,
     customBase
   } = params;
@@ -1598,8 +1727,13 @@ export function buildOptimizedTitle(params: {
     condSuffix = isML ? ' [SEM DISCO]' : ' [APENAS CAPA]';
   } else if (isOnlyMedia) {
     condSuffix = isML ? ' [SEM CAPA]' : ' [APENAS DISCO]';
-  } else if (isMint && !isML) {
-    condSuffix = ' NOVO LACRADO';
+  } else {
+    if (isMint && !isML) {
+      condSuffix += ' NOVO LACRADO';
+    }
+    if (importTag && importTag.trim()) {
+      condSuffix += ` ${importTag.trim()}`;
+    }
   }
 
   // Base do título
@@ -1608,9 +1742,12 @@ export function buildOptimizedTitle(params: {
     base = cleanTitleRedundancies(String(customBase), platform);
     // Remove qualquer prefixo já existente para não duplicar
     base = base.replace(new RegExp(`^${escapeRegExp(prefix.trim())}\\s*`, 'i'), '').trim();
+    // Remove tags antigas de importado para reaplicar corretamente conforme o país atual
+    base = base.replace(/\bIMPORTADO(?:\s+(?:REINO\s+UNIDO|ESTADOS\s+UNIDOS|[A-ZÀ-Ú]{2,12}))?\b/gi, '').trim();
     // Remove qualquer tag de loc já existente (colchetes ou solta no fim)
     base = base.replace(/\s*\[\s*(?:loc:?\s*)?[^\]]+\]\s*$/gi, '').trim();
     base = base.replace(/(?:[-–—]\s*)?\b(?:loc(?:aliza[çc][ãa]o)?|gav(?:eta)?|local)[\s:.-]*[a-zA-Z0-9_-]+\s*$/gi, '').trim();
+    base = base.replace(/\s+/g, ' ').trim();
   } else {
     // Monta base com Artista - Título sem placeholders
     const rawArt = String(artist ?? '').trim();

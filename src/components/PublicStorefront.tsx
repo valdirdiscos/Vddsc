@@ -62,7 +62,8 @@ import { LogoUploadModal } from './LogoUploadModal';
 import { ValdirVirtualChat } from './ValdirVirtualChat';
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { useLogos } from '../hooks/useLogos';
-import { getListingFormatInfo, getItemConditionInfo, isNativistaGauchoItem, isNovelaItem, isOnlineExclusiveItem, getAlbumParticularities } from '../utils/formatHelper';
+import { getListingFormatInfo, getItemConditionInfo, isNativistaGauchoItem, isNovelaItem, isOnlineExclusiveItem, getAlbumParticularities, isImportedCountry } from '../utils/formatHelper';
+import { CoverArtImg } from './CoverArtImg';
 import { StoreViewMode, getSavedStoreViewMode, saveStoreViewMode } from '../utils/cookieStorage';
 import { fetchArtistBioResilient } from '../utils/apiFallback';
 
@@ -437,7 +438,7 @@ export function PublicStorefront({
       // Tab Highlights
       if (activeMainTab === 'highlights') {
         const price = item.pricing?.directPrice || item.pricing?.basePriceBrl || 0;
-        const isImported = item.release.country && !['brasil', 'brazil', 'br'].includes(item.release.country.toLowerCase());
+        const isImported = isImportedCountry(item.release.country);
         if (price < 120 && !isImported) return false;
       }
 
@@ -1275,19 +1276,13 @@ export function PublicStorefront({
                             onClick={() => setSelectedProduct(item)}
                           >
                             <td className="py-2 px-3 text-center">
-                              <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 mx-auto relative shrink-0 border border-slate-200">
-                                {cover ? (
-                                  <img 
-                                    src={cover} 
-                                    alt={release.title} 
-                                    className="w-full h-full object-cover" 
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                ) : (
-                                  <Disc className="w-5 h-5 text-slate-400 m-auto mt-2.5" />
-                                )}
+                              <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-100 mx-auto relative shrink-0 border border-slate-200 flex items-center justify-center">
+                                <CoverArtImg
+                                  src={cover}
+                                  alt={release.title}
+                                  className="w-full h-full object-cover"
+                                  fallback={<Disc className="w-5 h-5 text-slate-400" />}
+                                />
                                 {isSoldOrUnavailable && (
                                   <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
                                     <span className="text-[7px] text-white font-black uppercase">Esgotado</span>
@@ -1415,21 +1410,17 @@ export function PublicStorefront({
                         onClick={() => setSelectedProduct(item)}
                         className="w-full sm:w-28 sm:h-28 aspect-square rounded-xl bg-slate-900 relative overflow-hidden cursor-pointer shrink-0"
                       >
-                        {cover ? (
-                          <img
-                            src={cover}
-                            alt={`${release.artist} - ${release.title}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center text-slate-600 p-2 text-center">
-                            <Disc className="h-8 w-8 mb-1 text-slate-700" />
-                            <span className="text-[9px] font-bold">Sem Foto</span>
-                          </div>
-                        )}
+                        <CoverArtImg
+                          src={cover}
+                          alt={`${release.artist} - ${release.title}`}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center text-slate-600 p-2 text-center">
+                              <Disc className="h-8 w-8 mb-1 text-slate-700" />
+                              <span className="text-[9px] font-bold">Sem Foto</span>
+                            </div>
+                          }
+                        />
 
                         {!isSoldOrUnavailable && (isPromo || item.isLote) && (
                           <span className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-black uppercase shadow-xs ${
@@ -1625,21 +1616,17 @@ export function PublicStorefront({
                         onClick={() => setSelectedProduct(item)}
                         className="aspect-square bg-slate-900 relative overflow-hidden cursor-pointer"
                       >
-                        {cover ? (
-                          <img
-                            src={cover}
-                            alt={`${release.artist} - ${release.title}`}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center text-slate-600 p-2 text-center">
-                            <Disc className="h-10 w-10 mb-1 text-slate-700" />
-                            <span className="text-[10px] font-bold">Sem Foto</span>
-                          </div>
-                        )}
+                        <CoverArtImg
+                          src={cover}
+                          alt={`${release.artist} - ${release.title}`}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          fallback={
+                            <div className="w-full h-full flex flex-col items-center justify-center text-slate-600 p-2 text-center">
+                              <Disc className="h-10 w-10 mb-1 text-slate-700" />
+                              <span className="text-[10px] font-bold">Sem Foto</span>
+                            </div>
+                          }
+                        />
 
                         {!isSoldOrUnavailable && (isPromo || item.isLote || isOnlineExclusiveItem(item)) && (
                           <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-xs ${

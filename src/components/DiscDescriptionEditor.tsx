@@ -40,7 +40,8 @@ import {
   cleanLocationCode,
   formatLocationTag,
   cleanTitleRedundancies,
-  buildOptimizedTitle
+  buildOptimizedTitle,
+  isImportedCountry
 } from '../utils/formatHelper';
 
 interface DiscDescriptionEditorProps {
@@ -326,7 +327,7 @@ export const DiscDescriptionEditor: React.FC<DiscDescriptionEditorProps> = ({
     onChangeMlDescription(generated);
   };
 
-  const isImported = release?.country && !['brazil', 'brasil'].includes(release.country.toLowerCase());
+  const isImported = isImportedCountry(release?.country);
   const formatInfo = getListingFormatInfo(release);
   const particularities = detectReleaseParticularities(release);
 

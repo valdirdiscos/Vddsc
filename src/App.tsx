@@ -60,8 +60,9 @@ import { DIGITAL_ALBUM_PRODUCTS, DEFAULT_STORAGE_PROVIDERS } from './data/digita
 import { IntranetAuthModal } from './components/IntranetAuthModal';
 import { useCustomerAuth } from './context/CustomerAuthContext';
 import { getSalesChannelMeta } from './utils/qrcode';
-import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies } from './utils/formatHelper';
-import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds, normalizeReleasePayload } from './utils/apiFallback';
+import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies, isImportedCountry, getImportTag } from './utils/formatHelper';
+import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds, normalizeReleasePayload, findAlbumCoverResilient } from './utils/apiFallback';
+import { CoverArtImg } from './components/CoverArtImg';
 import { SEED_LISTINGS } from './data/seedListings';
 
 const DigitalMusicManager = lazy(() => import('./components/DigitalMusicManager').then(m => ({ default: m.DigitalMusicManager })));
@@ -95,44 +96,7 @@ function persistListingsCacheSafe(items: SavedListing[]) {
   }
 }
 
-function isImportedCountry(country?: string): boolean {
-  if (!country) return false;
-  const clean = country.trim().toLowerCase();
-  if (!clean || clean === 'brasil' || clean === 'brazil' || clean === 'br' || clean === 'nacional' || clean === 'desconhecido' || clean === 'n/a') {
-    return false;
-  }
-  return true;
-}
-
-function getImportTag(country?: string): string {
-  if (!isImportedCountry(country)) return "";
-  const clean = country!.trim().toUpperCase();
-  if (clean === 'US' || clean === 'USA' || clean === 'UNITED STATES' || clean === 'ESTADOS UNIDOS' || clean === 'EUA') {
-    return 'IMPORTADO EUA';
-  }
-  if (clean === 'UK' || clean === 'UNITED KINGDOM' || clean === 'REINO UNIDO' || clean === 'ENGLAND' || clean === 'INGLATERRA') {
-    return 'IMPORTADO UK';
-  }
-  if (clean === 'JAPAN' || clean === 'JAPÃO' || clean === 'JAPAO') {
-    return 'IMPORTADO JAPÃO';
-  }
-  if (clean === 'GERMANY' || clean === 'ALEMANHA') {
-    return 'IMPORTADO ALEMANHA';
-  }
-  if (clean === 'EUROPE' || clean === 'EUROPA' || clean === 'EU') {
-    return 'IMPORTADO EUROPA';
-  }
-  if (clean === 'FRANCE' || clean === 'FRANÇA' || clean === 'FRANCA') {
-    return 'IMPORTADO FRANÇA';
-  }
-  if (clean === 'ITALY' || clean === 'ITÁLIA' || clean === 'ITALIA') {
-    return 'IMPORTADO ITÁLIA';
-  }
-  if (clean.length <= 12) {
-    return `IMPORTADO ${clean}`;
-  }
-  return 'IMPORTADO';
-}
+// Country import helpers imported from ./utils/formatHelper
 import { SleeveMediaConditionSelector } from './components/SleeveMediaConditionSelector';
 import { PricingCalculator } from './components/PricingCalculator';
 import { TracklistViewer } from './components/TracklistViewer';
@@ -482,6 +446,7 @@ export default function App() {
 
   // Status states
   const [loading, setLoading] = useState(false);
+  const [isFetchingCover, setIsFetchingCover] = useState(false);
   const [generatingAd, setGeneratingAd] = useState(false);
   const [isSavingListing, setIsSavingListing] = useState(false);
   const [isSavedSuccess, setIsSavedSuccess] = useState(false);
@@ -490,6 +455,31 @@ export default function App() {
   const [saveToast, setSaveToast] = useState<{ message: string; title: string; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const handleFindWorkspaceCover = async () => {
+    if (!release || isFetchingCover) return;
+    setIsFetchingCover(true);
+    setError(null);
+    try {
+      const res = await findAlbumCoverResilient({
+        artist: release.artist,
+        title: release.title,
+        hintText: release.artist ? `${release.artist} ${release.title}` : release.title
+      });
+      if (res.success && res.coverImage) {
+        setRelease(prev => prev ? { ...prev, coverImage: res.coverImage } : prev);
+        setActiveCover(res.coverImage);
+        setCoverSource('discogs');
+        setSuccessMsg('✓ Capa oficial encontrada e aplicada ao anúncio!');
+      } else {
+        setError('Não encontramos capa oficial automática para este título. Você pode enviar uma foto real logo abaixo.');
+      }
+    } catch {
+      setError('Erro ao buscar capa online. Tente novamente ou envie uma foto real.');
+    } finally {
+      setIsFetchingCover(false);
+    }
+  };
 
   const handleToggleMaintenanceMode = (enabled: boolean) => {
     setMaintenanceMode(enabled);
@@ -1262,6 +1252,7 @@ export default function App() {
   const handleDrawerChange = (newVal: string) => {
     setDrawer(newVal);
     const cleanDrawer = cleanLocationCode(newVal);
+    const currentImportTag = getImportTag(release?.country);
 
     // 1. Sync Mercado Livre title in real-time
     setMercadoLivreListing(prevMl => {
@@ -1275,6 +1266,7 @@ export default function App() {
         customBase: current || undefined,
         isOnlySleeve: condition.mediaCondition === 'SEM_DISCO',
         isOnlyMedia: condition.sleeveCondition === 'SEM_CAPA',
+        importTag: currentImportTag
       });
       return {
         ...prevMl,
@@ -1295,10 +1287,54 @@ export default function App() {
         isOnlySleeve: condition.mediaCondition === 'SEM_DISCO',
         isOnlyMedia: condition.sleeveCondition === 'SEM_CAPA',
         isMint: condition.mediaCondition === 'M',
+        importTag: currentImportTag
       });
       return {
         ...prevSh,
         title: updatedTitle
+      };
+    });
+  };
+
+  // Real-time synchronization when user edits Country of Origin / Pressing
+  const handleCountryChange = (newCountry: string) => {
+    if (!release) return;
+    setRelease({ ...release, country: newCountry });
+    const cleanDrawer = cleanLocationCode(drawer);
+    const nextImportTag = getImportTag(newCountry);
+
+    setMercadoLivreListing(prevMl => {
+      if (!prevMl) return prevMl;
+      return {
+        ...prevMl,
+        title: buildOptimizedTitle({
+          artist: release.artist || '',
+          title: release.title || '',
+          drawer: cleanDrawer,
+          platform: 'mercadolivre',
+          customBase: prevMl.title || undefined,
+          isOnlySleeve: condition.mediaCondition === 'SEM_DISCO',
+          isOnlyMedia: condition.sleeveCondition === 'SEM_CAPA',
+          importTag: nextImportTag
+        })
+      };
+    });
+
+    setShopeeListing(prevSh => {
+      if (!prevSh) return prevSh;
+      return {
+        ...prevSh,
+        title: buildOptimizedTitle({
+          artist: release.artist || '',
+          title: release.title || '',
+          drawer: cleanDrawer,
+          platform: 'shopee',
+          customBase: prevSh.title || undefined,
+          isOnlySleeve: condition.mediaCondition === 'SEM_DISCO',
+          isOnlyMedia: condition.sleeveCondition === 'SEM_CAPA',
+          isMint: condition.mediaCondition === 'M',
+          importTag: nextImportTag
+        })
       };
     });
   };
@@ -1558,12 +1594,12 @@ export default function App() {
     // Ensure embedded base64 images don't exceed Firestore's 1MB document limit
     let safeCustomImages = [...customImages];
     let safeRelease = { ...release };
-    if (safeCustomImages.length > 0 && JSON.stringify(safeCustomImages).length > 750_000) {
+    if (safeCustomImages.length > 0 && JSON.stringify(safeCustomImages).length > 550_000) {
       const recompressed: string[] = [];
       for (const imgStr of safeCustomImages.slice(0, 4)) {
         if (imgStr.startsWith('data:')) {
           try {
-            recompressed.push(await compressImage(imgStr, 700, 700, 0.65));
+            recompressed.push(await compressImage(imgStr, 620, 620, 0.58));
           } catch {
             recompressed.push(imgStr);
           }
@@ -1574,9 +1610,9 @@ export default function App() {
       safeCustomImages = recompressed;
       setCustomImages(safeCustomImages);
     }
-    if (safeRelease.coverImage?.startsWith('data:') && safeRelease.coverImage.length > 350_000) {
+    if (safeRelease.coverImage?.startsWith('data:') && safeRelease.coverImage.length > 300_000) {
       try {
-        safeRelease.coverImage = await compressImage(safeRelease.coverImage, 700, 700, 0.65);
+        safeRelease.coverImage = await compressImage(safeRelease.coverImage, 620, 620, 0.58);
       } catch {}
     }
 
@@ -3000,29 +3036,37 @@ export default function App() {
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden" id="album-metadata-card">
                 {/* Album Cover Area */}
                 <div className="relative h-[180px] bg-slate-50 border-b border-slate-200/80 flex items-center justify-center overflow-hidden">
-                  {displayCover && displayCover.trim() !== '' ? (
-                    <>
-                      {/* Blurred background cover */}
-                      <img
-                        src={displayCover}
-                        alt="Background blur"
-                        className="absolute inset-0 h-full w-full object-cover blur-md opacity-35 select-none scale-110"
-                        referrerPolicy="no-referrer"
-                      />
-                      {/* Sharp front cover */}
-                      <img
-                        src={displayCover}
-                        alt={release.title}
-                        className="relative h-[150px] w-[150px] object-cover shadow-xl rounded-md border border-slate-200 z-10"
-                        referrerPolicy="no-referrer"
-                      />
-                    </>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-slate-400 z-10 p-4">
-                      <Disc className="h-16 w-16 mb-2 text-slate-300" />
-                      <span className="text-xs text-slate-500 font-medium font-semibold">Foto não disponível</span>
-                      <span className="text-[9px] text-slate-400 text-center mt-1">Carregue uma foto real do disco abaixo</span>
-                    </div>
+                  <CoverArtImg
+                    src={displayCover}
+                    alt={release.title}
+                    className="relative h-[150px] w-[150px] object-cover shadow-xl rounded-md border border-slate-200 z-10"
+                    fallback={
+                      <div className="flex flex-col items-center justify-center text-slate-400 z-10 p-4">
+                        <Disc className="h-14 w-14 mb-1.5 text-slate-300" />
+                        <span className="text-xs text-slate-500 font-semibold">Capa não disponível</span>
+                        <button
+                          type="button"
+                          onClick={handleFindWorkspaceCover}
+                          disabled={isFetchingCover}
+                          className="mt-2 px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                        >
+                          {isFetchingCover ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                          <span>{isFetchingCover ? 'Buscando...' : 'Buscar Capa Online'}</span>
+                        </button>
+                      </div>
+                    }
+                  />
+                  {displayCover && displayCover.trim() !== '' && (
+                    <img
+                      src={displayCover}
+                      alt=""
+                      aria-hidden="true"
+                      className="absolute inset-0 h-full w-full object-cover blur-md opacity-35 select-none scale-110"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
                   )}
 
                   {/* Badges */}
@@ -3126,7 +3170,7 @@ export default function App() {
                       <input
                         type="text"
                         value={release.country || 'Brasil'}
-                        onChange={(e) => setRelease({ ...release, country: e.target.value })}
+                        onChange={(e) => handleCountryChange(e.target.value)}
                         className={`text-xs font-bold rounded px-2 py-1 w-full focus:outline-none focus:ring-1 focus:ring-indigo-500 border transition-all ${
                           isImportedCountry(release.country)
                             ? 'bg-amber-50/80 border-amber-300 text-amber-950 font-black'
@@ -3371,18 +3415,30 @@ export default function App() {
 
               {/* Fotos Reais do Produto Card */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4" id="workspace-photos-card">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                  <Camera className="h-5 w-5 text-indigo-600" />
-                  <h3 className="text-sm font-bold text-slate-800">Fotos Reais do Produto</h3>
-                  {customImages.length > 0 && (
-                    <span className="ml-auto text-[10px] font-bold bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full border border-indigo-100">
-                      {customImages.length} foto(s)
-                    </span>
-                  )}
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2">
+                  <div className="flex items-center gap-2">
+                    <Camera className="h-5 w-5 text-indigo-600" />
+                    <h3 className="text-sm font-bold text-slate-800">Fotos Reais do Produto</h3>
+                    {customImages.length > 0 && (
+                      <span className="text-[10px] font-bold bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full border border-indigo-100">
+                        {customImages.length} foto(s)
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleFindWorkspaceCover}
+                    disabled={isFetchingCover}
+                    className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                    title="Procurar capa oficial automaticamente pela Internet"
+                  >
+                    {isFetchingCover ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                    <span>{isFetchingCover ? 'Buscando...' : 'Buscar Capa'}</span>
+                  </button>
                 </div>
 
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Por padrão, o app exibe e exporta a arte oficial do Discogs. Se quiser, você pode carregar as fotos reais do seu disco abaixo para salvar no banco de dados e usar como capa.
+                  Por padrão, o app exibe e exporta a arte oficial do disco. Se quiser, você pode buscar a capa online ou carregar as fotos reais do seu exemplar abaixo.
                 </p>
 
                 {/* Upload Trigger Area */}

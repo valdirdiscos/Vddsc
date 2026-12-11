@@ -33,6 +33,7 @@ import { GOLDMINE_VINYL_MEDIA, GOLDMINE_VINYL_SLEEVE, OFFICIAL_MARKETPLACE_LINKS
 import { useCustomerAuth } from '../context/CustomerAuthContext';
 import { getListingFormatInfo, getItemConditionInfo, isNativistaGauchoItem, getNativistaInfo, isOnlineExclusiveItem, getOnlineExclusiveReason, getAlbumParticularities, formatTrackWithArtist, isVariousArtistsAlbum } from '../utils/formatHelper';
 import { ShippingCalculatorWidget } from './ShippingCalculatorWidget';
+import { CoverArtImg } from './CoverArtImg';
 
 interface PublicProductModalProps {
   listing: SavedListing | null;
@@ -235,20 +236,17 @@ export function PublicProductModal({
               {/* Left Column: Image & Details */}
               <div className="md:col-span-5 space-y-4">
                 <div className="aspect-square w-full rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 shadow-lg relative group">
-                  {currentCover ? (
-                    <img
-                      src={currentCover}
-                      alt={`${release.artist} - ${release.title}`}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      referrerPolicy="no-referrer"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-600">
-                      <Disc className="h-16 w-16 mb-2 animate-spin text-slate-700" style={{ animationDuration: '20s' }} />
-                      <span className="text-xs font-medium">Capa não disponível</span>
-                    </div>
-                  )}
+                  <CoverArtImg
+                    src={currentCover}
+                    alt={`${release.artist} - ${release.title}`}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    fallback={
+                      <div className="w-full h-full flex flex-col items-center justify-center text-slate-600">
+                        <Disc className="h-16 w-16 mb-2 animate-spin text-slate-700" style={{ animationDuration: '20s' }} />
+                        <span className="text-xs font-medium">Capa não disponível</span>
+                      </div>
+                    }
+                  />
                   
                   {/* Subtle physical format badge on photo corner if multi-disc or box set */}
                   {editionParticularities.some(p => p.type === 'disc_count' || p.type === 'box') && (

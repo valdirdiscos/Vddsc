@@ -11,7 +11,10 @@ import {
   buildOptimizedTitle,
   cleanDescriptionRedundancies,
   isVariousArtistsAlbum,
-  cleanLocationCode
+  cleanLocationCode,
+  normalizeCountryName,
+  isImportedCountry,
+  getImportTag
 } from './formatHelper';
 
 export const SHARED_API_BASE = 'https://ais-pre-luxxwujhvq6oypviuanbaa-89575650102.us-east1.run.app';
@@ -119,7 +122,7 @@ function mapDiscogsReleasePayload(data: any): DiscogsRelease {
     year: data.year ? String(data.year) : (data.released_year ? String(data.released_year) : ''),
     label: labelsName,
     catno: catalogNo,
-    country: data.country || 'Brasil',
+    country: normalizeCountryName(data.country),
     genres: Array.isArray(data.genres) ? data.genres : [],
     styles: Array.isArray(data.styles) ? data.styles : [],
     formats: Array.isArray(data.formats)
@@ -205,6 +208,7 @@ function selectBestMusicBrainzCandidate(queryText: string, candidates: any[]): a
     if ((qTokens.length >= 2 && ratio < 0.7) || (qTokens.length === 1 && ratio < 1)) continue;
 
     let score = ratio * 100;
+    if (String(cand?.country || '').toUpperCase() === 'BR') score += 45;
     const mediaFmt = (cand?.media || []).map((m: any) => String(m?.format || '')).join(' ');
     if (/vinyl|lp|12"/i.test(mediaFmt)) score += 15;
     if (score > bestScore) {
@@ -264,9 +268,7 @@ export function normalizeReleasePayload(raw: any): DiscogsRelease {
     label: cleanClientPlaceholder(raw?.label),
     catno: cleanClientPlaceholder(raw?.catno),
     year: cleanClientPlaceholder(raw?.year),
-    country: typeof raw?.country === 'string'
-      ? (raw.country || 'Brasil')
-      : (raw?.country != null ? String(raw.country) : 'Brasil'),
+    country: normalizeCountryName(typeof raw?.country === 'string' ? raw.country : (raw?.country != null ? String(raw.country) : 'Brasil')),
     genres: Array.isArray(raw?.genres) ? raw.genres.map((g: any) => String(g ?? '')).filter(Boolean) : [],
     styles: Array.isArray(raw?.styles) ? raw.styles.map((s: any) => String(s ?? '')).filter(Boolean) : [],
     formats: safeFormats,
@@ -277,6 +279,43 @@ export function normalizeReleasePayload(raw: any): DiscogsRelease {
     ...(typeof raw?.isManual === 'boolean' ? { isManual: raw.isManual } : {}),
     ...(typeof raw?.artistBio === 'string' ? { artistBio: raw.artistBio } : {})
   };
+}
+
+async function resolveVerifiedMbCoverClient(mbRel: any): Promise<string> {
+  if (!mbRel?.id) return '';
+  if (mbRel?.['cover-art-archive']?.front === true) {
+    return `https://coverartarchive.org/release/${mbRel.id}/front-500`;
+  }
+  if (mbRel?.['cover-art-archive']?.front === false) {
+    return '';
+  }
+  const url = `https://coverartarchive.org/release/${mbRel.id}/front-500`;
+  try {
+    const res = await fetchWithTimeout(url, { method: 'HEAD' }, 2500);
+    if (res.ok) return url;
+  } catch {}
+  return '';
+}
+
+export async function findAlbumCoverResilient(params: {
+  artist?: string;
+  title?: string;
+  hintText?: string;
+}): Promise<{ success: boolean; coverImage: string; source?: string }> {
+  const apiResult = await tryApiEndpoints<any>('/api/find-cover', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  }, 6000);
+
+  if (apiResult.ok && apiResult.data?.coverImage) {
+    return {
+      success: true,
+      coverImage: apiResult.data.coverImage,
+      source: apiResult.data.source
+    };
+  }
+  return { success: false, coverImage: '' };
 }
 
 const clientExtractCache = new Map<string, DiscogsRelease>();
@@ -326,7 +365,7 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url: safeUrl || undefined, query: safeQuery || undefined })
-  }, 12000);
+  }, 22000);
 
   if (apiResult.ok && apiResult.data?.release) {
     return cacheAndReturn(apiResult.data.release);
@@ -376,19 +415,37 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
           const mbLinkJson = await mbLinkRes.json();
           const linked = (mbLinkJson?.relations || []).find((r: any) => r?.release?.id)?.release;
           if (linked) {
+            let fullLinked = linked;
+            try {
+              const detRes = await fetchWithTimeout(
+                `https://musicbrainz.org/ws/2/release/${linked.id}?inc=artists+labels+media&fmt=json`,
+                { headers: { Accept: 'application/json' } },
+                3800
+              );
+              if (detRes.ok) {
+                fullLinked = await detRes.json();
+              }
+            } catch {}
+            const caaCover = await resolveVerifiedMbCoverClient(fullLinked);
+            const linkedArtist = fullLinked['artist-credit']
+              ?.map((a: any) => `${a?.name || ''}${a?.joinphrase || ''}`)
+              .join('')
+              .trim() || '';
+            const linkedLabel = fullLinked['label-info']?.[0]?.label?.name || '';
+            const linkedCatno = fullLinked['label-info']?.[0]?.['catalog-number'] || '';
             return cacheAndReturn({
               id: releaseId,
-              title: linked.title || `Edição Discogs #${releaseId}`,
-              artist: linked['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || 'Artista',
-              year: linked.date ? String(linked.date).slice(0, 4) : '',
-              label: 'Independente',
-              catno: 'N/A',
-              country: linked.country || 'Brasil',
+              title: fullLinked.title || `Edição Discogs #${releaseId}`,
+              artist: linkedArtist,
+              year: fullLinked.date ? String(fullLinked.date).slice(0, 4) : '',
+              label: linkedLabel,
+              catno: linkedCatno,
+              country: normalizeCountryName(fullLinked.country),
               genres: [],
               styles: [],
               formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
               tracklist: [],
-              coverImage: linked.id ? `https://coverartarchive.org/release/${linked.id}/front-500` : '',
+              coverImage: caaCover,
               notes: 'Metadados obtidos via catálogo MusicBrainz.'
             });
           }
@@ -408,19 +465,21 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
           if (best) {
             const artist = best['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || '';
             const title = best.title || slugHint;
+            const caaCover = await resolveVerifiedMbCoverClient(best);
+            const isBrBest = /^(?:br|brazil|brasil)$/i.test(String(best.country || ''));
             return cacheAndReturn({
               id: releaseId || `mb_${best.id || Date.now()}`,
               title,
               artist,
               year: best.date ? String(best.date).slice(0, 4) : '',
               label: best['label-info']?.[0]?.label?.name || '',
-              catno: best['label-info']?.[0]?.['catalog-number'] || '',
-              country: best.country || 'Brasil',
+              catno: isBrBest ? (best['label-info']?.[0]?.['catalog-number'] || '') : '',
+              country: 'Brasil',
               genres: [],
               styles: [],
               formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
               tracklist: [],
-              coverImage: best.id ? `https://coverartarchive.org/release/${best.id}/front-500` : '',
+              coverImage: caaCover,
               notes: 'Metadados obtidos via catálogo MusicBrainz.'
             });
           }
@@ -459,17 +518,16 @@ export async function extractDiscogsResilient(payload: { url?: string; query?: s
         if (best) {
           const artist = best['artist-credit']?.map((a: any) => a.name).filter(Boolean).join(', ') || '';
           const title = best.title || searchQuery;
-          const coverImage = best.id
-            ? `https://coverartarchive.org/release/${best.id}/front-500`
-            : '';
+          const coverImage = await resolveVerifiedMbCoverClient(best);
+          const isBrBest = /^(?:br|brazil|brasil)$/i.test(String(best.country || ''));
           return cacheAndReturn({
             id: `mb_${best.id || Date.now()}`,
             title,
             artist,
             year: best.date ? String(best.date).slice(0, 4) : '',
             label: best['label-info']?.[0]?.label?.name || '',
-            catno: best['label-info']?.[0]?.['catalog-number'] || '',
-            country: best.country || 'Brasil',
+            catno: isBrBest ? (best['label-info']?.[0]?.['catalog-number'] || '') : '',
+            country: 'Brasil',
             genres: [],
             styles: [],
             formats: [{ name: 'Vinyl', qty: '1', descriptions: ['LP', 'Album'] }],
@@ -548,6 +606,9 @@ export function buildLocalMarketplaceAds(params: {
     }
   }
 
+  const isImported = isImportedCountry(release.country);
+  const importTag = getImportTag(release.country);
+
   const shopeeTitle = buildOptimizedTitle({
     artist: isVA && featuredVaArtists ? featuredVaArtists : release.artist,
     title: release.title,
@@ -557,6 +618,7 @@ export function buildLocalMarketplaceAds(params: {
     isOnlySleeve,
     isOnlyMedia,
     isMint,
+    importTag,
     year: release.year
   });
 
@@ -569,6 +631,7 @@ export function buildLocalMarketplaceAds(params: {
     isOnlySleeve,
     isOnlyMedia,
     isMint,
+    importTag,
     year: release.year
   });
 
@@ -583,11 +646,13 @@ export function buildLocalMarketplaceAds(params: {
 
   const rawDescription = [
     cleanDrawer ? `📍 **[${cleanDrawer}]**\n` : '',
+    isImported ? `✈️ **ITEM IMPORTADO (ORIGEM/PRENSAGEM: ${String(release.country).toUpperCase()})**\n` : '',
     `📷 fotos originais do produto\n`,
     `🎵 **Álbum:** ${release.title}`,
     !isVA ? `🎤 **Artista:** ${release.artist}` : featuredVaArtists ? `🎤 **Artistas em Destaque:** ${featuredVaArtists}` : '',
     release.year ? `📅 **Ano:** ${release.year}` : '',
     release.label ? `🏷️ **Selo / Gravadora:** ${release.label}${release.catno && release.catno !== 'N/A' ? ` (${release.catno})` : ''}` : '',
+    `🌍 **País de Origem / Prensagem:** ${release.country || 'Brasil'}`,
     `💿 **Formato:** ${formatInfo.fullLabel}`,
     `\n🔍 **AVALIAÇÃO VISUAL PADRÃO INTERNACIONAL GOLDMINE (Sob Luz Forte):**`,
     `• Mídia: ${condition.mediaCondition || 'VG+'}${condition.mediaDetails ? ` — ${condition.mediaDetails}` : ''}`,

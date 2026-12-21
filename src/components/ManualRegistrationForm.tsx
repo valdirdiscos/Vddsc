@@ -78,7 +78,7 @@ export const ManualRegistrationForm: React.FC<ManualRegistrationFormProps> = ({
 
   // Condition
   const [mediaCond, setMediaCond] = useState('VG+');
-  const [mediaDetails, setMediaDetails] = useState('Mídia em ótimo estado. Poucos riscos superficiais normais de uso que não afetam a reprodução.');
+  const [mediaDetails, setMediaDetails] = useState('Mídia em ótimo estado (avaliação visual sob luz forte no padrão Goldmine). Poucos riscos superficiais leves de manuseio.');
   const [sleeveCond, setSleeveCond] = useState('VG+');
   const [sleeveDetails, setSleeveDetails] = useState('Capa conservada com leves desgastes naturais nas pontas.');
   const [hasInsert, setHasInsert] = useState(false);

@@ -360,7 +360,15 @@ export interface DJPlaylist {
   isFavorite?: boolean;
 }
 
-export type LabelFormatType = 'thermal-80mm' | 'thermal-58mm' | 'sticker-60x40' | 'sticker-50x30' | 'disc-card-qr' | 'a4-sheet';
+export type LabelFormatType =
+  | 'thermal-80mm'
+  | 'thermal-58mm'
+  | 'sticker-40x25'
+  | 'sticker-50x30'
+  | 'sticker-60x40'
+  | 'sticker-80x50'
+  | 'disc-card-qr'
+  | 'a4-sheet';
 
 export interface SavedLabel {
   id: string; // unique ID e.g. lbl_timestamp
@@ -380,7 +388,9 @@ export interface SavedLabel {
   copies: number;
   createdAt: string; // ISO date
   printedAt?: string;
-  labelImageUrl?: string; // cached rendered image data URL
+  qrPayload?: string; // compact scannable QR payload (avoids storing huge base64 blobs in Firestore)
+  labelImageUrl?: string; // optional cached rendered image data URL
+  coverImage?: string;
 }
 
 export interface CartItem {

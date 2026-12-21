@@ -352,7 +352,7 @@ export function ValdirVirtualChat({
     }
 
     if (lower.includes('estado') || lower.includes('goldmine') || lower.includes('conservacao') || lower.includes('chiado')) {
-      return `🌟 **Classificação Goldmine Oficial:**\n\n• **M (Mint):** Novo / Lacrado de fábrica.\n• **NM (Near Mint):** Quase novo, sem marcas ou chiados.\n• **VG+ (Very Good Plus):** Excelente estado, marcas levíssimas que não afetam a reprodução.\n• **VG (Very Good):** Muito bom estado, com chiadinho leve em passagens silenciosas, sem pular.\n• **Garimpo:** Itens com super desconto e detalhes informados!`;
+      return `🌟 **Classificação Goldmine Oficial:**\n\n• **M (Mint):** Novo / Lacrado de fábrica.\n• **NM (Near Mint):** Quase novo, vinil brilhante sem marcas visíveis sob luz forte.\n• **VG+ (Very Good Plus):** Muito bom estado, marcas superficiais leves visíveis sob luz forte.\n• **VG (Very Good):** Bom estado, riscos superficiais visíveis compatíveis com o tempo de uso.\n• **Garimpo:** Itens com super desconto e detalhes informados!\n\n⚠️ **AVISO IMPORTANTE:** Devido ao grande volume de discos do acervo, os itens não são testados ou ouvidos na agulha. A avaliação do estado de conservação é feita exclusivamente de forma visual sob luz forte, seguindo rigorosamente o padrão internacional Goldmine.`;
     }
 
     if (lower.includes('camiseta') || lower.includes('camisa') || lower.includes('tshirt')) {

@@ -28,6 +28,7 @@ import {
 import { SavedListing, LoteItem, DiscogsRelease, ConditionSelection, PricingConfig } from '../types';
 import { MAJOR_GENRE_GROUPS, getAllAvailableSubstyles, saveCustomSubstyle } from '../constants/musicGenres';
 import { getImageProxyUrl } from '../utils/apiFallback';
+import { cleanDescriptionRedundancies } from '../utils/formatHelper';
 
 interface LoteRegistrationFormProps {
   catalogListings: SavedListing[];
@@ -462,7 +463,7 @@ export const LoteRegistrationForm: React.FC<LoteRegistrationFormProps> = ({
     });
 
     // Build rich description
-    const descLines = [
+    const rawDescLines = [
       `📦 **LOTE ESPECIAL COMBO - ${validItems.length} DISCOS DE VINIL**`,
       `📍 **Localização:** ${drawer}`,
       `💰 **Valor Individual Somado:** R$ ${sumOriginalPrices.toFixed(2)}`,
@@ -474,9 +475,10 @@ export const LoteRegistrationForm: React.FC<LoteRegistrationFormProps> = ({
       ),
       `\n🔍 **ESTADO GERAL DO LOTE:**`,
       `• Mídia e Capa: ${conditionSummary}`,
-      `• Todos os discos foram criteriosamente avaliados no padrão Goldmine e 100% higienizados profissionalmente.`,
+      `• Todos os discos passaram por higienização profissional cuidadosa e avaliação exclusivamente visual sob luz forte no padrão internacional Goldmine.`,
       `• Embalagem reforçada anti-impacto própria para envio seguro de discos de vinil para todo o Brasil.`
     ].filter(Boolean).join('\n');
+    const descLines = cleanDescriptionRedundancies(rawDescLines);
 
     const primaryArtist = validItems.map(it => it.artist).join(' / ');
 

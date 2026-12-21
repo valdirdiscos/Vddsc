@@ -644,6 +644,12 @@ export function PublicProductModal({
                       Embalagem blindada com papelão duplo
                     </span>
                   </div>
+
+                  {/* Aviso Importante: Avaliação Exclusivamente Visual */}
+                  <div className="bg-amber-50/85 border border-amber-200 rounded-xl px-3.5 py-2.5 text-[11px] text-amber-950 leading-relaxed">
+                    <strong className="font-black uppercase tracking-wide block mb-0.5">Aviso Importante:</strong>
+                    Devido ao grande volume de discos do acervo, os itens não são testados ou ouvidos na agulha. A avaliação do estado de conservação é feita exclusivamente de forma visual sob luz forte, seguindo rigorosamente o padrão internacional Goldmine.
+                  </div>
                 </div>
 
                 {/* Tracklist Section if available */}

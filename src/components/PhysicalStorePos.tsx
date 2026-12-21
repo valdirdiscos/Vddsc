@@ -64,7 +64,12 @@ import {
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { SavedListing, Customer, PhysicalSaleOrder, CartItem } from '../types';
-import { parseScannedCode } from '../utils/qrcode';
+import {
+  findListingByScannedCode,
+  getCanonicalBarcode,
+  getListingSalePrice,
+  formatBrlPrice
+} from '../utils/qrcode';
 import { exportSaleReceiptToPdf } from '../utils/pdfExport';
 
 interface PhysicalStorePosProps {
@@ -162,6 +167,14 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
   // Search input ref to focus with F3
   const searchInputRef = useRef<HTMLInputElement>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
+  const isScanningRef = useRef<boolean>(false);
+  const lastScanFrameAtRef = useRef<number>(0);
+  const listingsRef = useRef<SavedListing[]>(listings);
+  const cartItemsRef = useRef<CartItem[]>(cartItems);
+  const posModeRef = useRef<'idle' | 'sale' | 'history'>(posMode);
+  useEffect(() => { listingsRef.current = listings; }, [listings]);
+  useEffect(() => { cartItemsRef.current = cartItems; }, [cartItems]);
+  useEffect(() => { posModeRef.current = posMode; }, [posMode]);
 
   // Video and Canvas Refs
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -331,80 +344,48 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
     }
   }, [paymentMethod, totalAmount, isPaymentModalOpen]);
 
-  // Process Scanned Barcode / QR Code
+  // Process Scanned Barcode / QR Code (shared bug-free matcher + accurate sale price)
   const handleProcessScannedCode = (rawText: string): boolean => {
     if (!rawText || !rawText.trim()) return false;
     const clean = rawText.trim();
 
-    // Debounce
     const now = Date.now();
-    if (lastScannedCodeRef.current.code === clean && now - lastScannedCodeRef.current.timestamp < 1600) {
+    if (lastScannedCodeRef.current.code === clean && now - lastScannedCodeRef.current.timestamp < 1800) {
       return false;
     }
     lastScannedCodeRef.current = { code: clean, timestamp: now };
 
-    const parsed = parseScannedCode(clean);
-
-    let matched: SavedListing | undefined;
-
-    // 1. Match by exact ID
-    if (parsed.id) {
-      matched = listings.find(l => l.id === parsed.id);
-    }
-
-    // 2. Match by Barcode
-    if (!matched && parsed.barcode) {
-      const cleanBc = parsed.barcode.toUpperCase();
-      matched = listings.find(l => {
-        const itemBc = (l.barcode || '').toUpperCase();
-        return itemBc === cleanBc || itemBc.includes(cleanBc) || cleanBc.includes(itemBc);
-      });
-    }
-
-    // 3. Match by Discogs Release ID
-    if (!matched && parsed.discogsId) {
-      matched = listings.find(l => String(l.release.id) === parsed.discogsId);
-    }
-
-    // 4. Match by Raw text substring
-    if (!matched) {
-      const queryLower = clean.toLowerCase();
-      matched = listings.find(l => {
-        const idMatch = l.id.toLowerCase() === queryLower;
-        const bcMatch = l.barcode && l.barcode.toLowerCase().includes(queryLower);
-        const titleMatch = l.release.title.toLowerCase().includes(queryLower);
-        const artistMatch = l.release.artist.toLowerCase().includes(queryLower);
-        return idMatch || bcMatch || (titleMatch && artistMatch);
-      });
-    }
+    const matched = findListingByScannedCode(listingsRef.current, clean);
 
     if (matched) {
-      // If idle, switch to sale mode automatically
-      if (posMode !== 'sale') {
+      if (posModeRef.current !== 'sale') {
         setPosMode('sale');
       }
 
-      const alreadyInCart = cartItems.some(item => item.listingId === matched!.id);
+      const effectivePrice = getListingSalePrice(matched);
+      const barcode = getCanonicalBarcode(matched);
+      const alreadyInCart = cartItemsRef.current.some(item => item.listingId === matched.id);
       if (alreadyInCart) {
         playBeep(true);
         setRecentlyScannedFeedback({
           artist: matched.release.artist,
           title: matched.release.title,
-          price: matched.pricing?.basePriceBrl || 0,
-          barcode: matched.barcode || matched.id,
+          price: effectivePrice,
+          barcode,
           drawer: matched.drawer,
           isDuplicate: true
         });
+        setTimeout(() => setRecentlyScannedFeedback(null), 2800);
         return true;
       }
 
-      onAddToCart(matched);
+      onAddToCart(matched, effectivePrice);
       playBeep(true);
       setRecentlyScannedFeedback({
         artist: matched.release.artist,
         title: matched.release.title,
-        price: matched.pricing?.basePriceBrl || 0,
-        barcode: matched.barcode || matched.id,
+        price: effectivePrice,
+        barcode,
         drawer: matched.drawer,
         isDuplicate: false
       });
@@ -461,6 +442,7 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
         videoRef.current.srcObject = stream;
         videoRef.current.setAttribute('playsinline', 'true');
         await videoRef.current.play();
+        isScanningRef.current = true;
         setCameraActive(true);
         setCameraError(null);
 
@@ -472,7 +454,7 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
           }
         }
 
-        scanVideoFrame();
+        animationFrameRef.current = requestAnimationFrame(scanVideoFrame);
       }
     } catch (err: any) {
       const errName = err?.name || '';
@@ -491,6 +473,7 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
   };
 
   const stopCamera = () => {
+    isScanningRef.current = false;
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
@@ -522,59 +505,79 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
   };
 
   const scanVideoFrame = () => {
-    if (!videoRef.current || videoRef.current.readyState !== videoRef.current.HAVE_ENOUGH_DATA) {
-      animationFrameRef.current = requestAnimationFrame(scanVideoFrame);
-      return;
-    }
+    if (!isScanningRef.current) return;
 
-    const video = videoRef.current;
-    const canvas = canvasRef.current || document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const now = performance.now();
+    if (
+      now - lastScanFrameAtRef.current >= 110 &&
+      videoRef.current &&
+      videoRef.current.readyState >= videoRef.current.HAVE_CURRENT_DATA
+    ) {
+      lastScanFrameAtRef.current = now;
+      const video = videoRef.current;
+      const canvas = canvasRef.current || document.createElement('canvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-    if (ctx) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      if (ctx) {
+        const vw = video.videoWidth || 640;
+        const vh = video.videoHeight || 480;
 
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        // Pass 1: Center crop (makes small thermal QR labels much larger and faster to read!)
+        const cropSize = Math.round(Math.min(vw, vh) * 0.65);
+        const cx = Math.round((vw - cropSize) / 2);
+        const cy = Math.round((vh - cropSize) / 2);
+        const targetCrop = Math.min(460, cropSize);
+        canvas.width = targetCrop;
+        canvas.height = targetCrop;
+        ctx.drawImage(video, cx, cy, cropSize, cropSize, 0, 0, targetCrop, targetCrop);
+        let imageData = ctx.getImageData(0, 0, targetCrop, targetCrop);
+        let code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: 'attemptBoth' });
 
-      let code = jsQR(imageData.data, imageData.width, imageData.height, {
-        inversionAttempts: 'dontInvert'
-      });
+        // Pass 2: Scaled full frame fallback
+        if (!code) {
+          const scale = Math.min(1, 640 / vw);
+          const sw = Math.round(vw * scale);
+          const sh = Math.round(vh * scale);
+          canvas.width = sw;
+          canvas.height = sh;
+          ctx.drawImage(video, 0, 0, sw, sh);
+          imageData = ctx.getImageData(0, 0, sw, sh);
+          code = jsQR(imageData.data, sw, sh, { inversionAttempts: 'dontInvert' });
 
-      if (!code) {
-        code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: 'onlyInvert'
-        });
-      }
-
-      if (!code) {
-        const data = imageData.data;
-        const len = data.length;
-        for (let i = 0; i < len; i += 4) {
-          const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-          const val = gray > 120 ? 255 : 0;
-          data[i] = val;
-          data[i + 1] = val;
-          data[i + 2] = val;
+          // Pass 3: Contrast binarize (for glossy sleeves / faded thermal prints)
+          if (!code) {
+            const data = imageData.data;
+            let sum = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            }
+            const avg = sum / (sw * sh);
+            for (let i = 0; i < data.length; i += 4) {
+              const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+              const v = g > avg ? 255 : 0;
+              data[i] = v;
+              data[i + 1] = v;
+              data[i + 2] = v;
+            }
+            code = jsQR(data, sw, sh, { inversionAttempts: 'dontInvert' });
+          }
         }
-        code = jsQR(data, imageData.width, imageData.height, {
-          inversionAttempts: 'dontInvert'
-        });
-      }
 
-      if (code && code.data) {
-        handleProcessScannedCode(code.data);
+        if (code && code.data) {
+          handleProcessScannedCode(code.data);
+        }
       }
     }
 
-    animationFrameRef.current = requestAnimationFrame(scanVideoFrame);
+    if (isScanningRef.current) {
+      animationFrameRef.current = requestAnimationFrame(scanVideoFrame);
+    }
   };
 
   useEffect(() => {
     if (posMode === 'sale' && terminalView === 'camera' && cameraActive) {
       startCamera();
-    } else {
+    } else if (posMode !== 'sale' || terminalView !== 'camera') {
       stopCamera();
     }
     return () => {
@@ -1255,7 +1258,7 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
 
                         <div className="flex items-center justify-between pt-1 border-t border-slate-100">
                           <span className="text-xs font-mono font-black text-slate-900">
-                            R$ {(item.pricing?.basePriceBrl || 0).toFixed(2)}
+                            {formatBrlPrice(getListingSalePrice(item))}
                           </span>
                           {inCart ? (
                             <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.5 rounded font-black">
@@ -1342,7 +1345,7 @@ export const PhysicalStorePos: React.FC<PhysicalStorePosProps> = ({
 
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-mono font-bold text-slate-900">
-                          R$ {(item.pricing?.basePriceBrl || 0).toFixed(2)}
+                          {formatBrlPrice(getListingSalePrice(item))}
                         </span>
                         <button
                           type="button"

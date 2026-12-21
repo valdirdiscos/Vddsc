@@ -41,7 +41,8 @@ import {
   formatLocationTag,
   cleanTitleRedundancies,
   buildOptimizedTitle,
-  isImportedCountry
+  isImportedCountry,
+  cleanDescriptionRedundancies
 } from '../utils/formatHelper';
 
 interface DiscDescriptionEditorProps {
@@ -290,8 +291,8 @@ export const DiscDescriptionEditor: React.FC<DiscDescriptionEditorProps> = ({
     if (release.country) lines.push(`🌍 **ORIGEM / PAÍS:** ${release.country}`);
 
     lines.push('');
-    lines.push('🔍 **ESTADO DE CONSERVAÇÃO (AVALIAÇÃO COLECIONADOR):**');
-    lines.push(`• **Mídia / Disco:** ${condition.mediaCondition} - ${condition.mediaDetails || 'Mídia em bom estado de reprodução.'}`);
+    lines.push('🔍 **ESTADO DE CONSERVAÇÃO (AVALIAÇÃO VISUAL GOLDMINE SOB LUZ FORTE):**');
+    lines.push(`• **Mídia / Disco:** ${condition.mediaCondition} - ${condition.mediaDetails || 'Mídia avaliada exclusivamente de forma visual sob luz forte no padrão Goldmine.'}`);
     lines.push(`• **Capa:** ${condition.sleeveCondition} - ${condition.sleeveDetails || 'Capa íntegra com sinais normais do tempo.'}`);
     if (condition.hasInsert) {
       lines.push(`• **Encarte:** ${condition.insertCondition || 'VG+'} - ${condition.insertDetails || 'Acompanha encarte original.'}`);
@@ -317,12 +318,12 @@ export const DiscDescriptionEditor: React.FC<DiscDescriptionEditorProps> = ({
 
     lines.push('');
     lines.push('🧼 **HIGIENIZAÇÃO & ENVIO:**');
-    lines.push('• Disco totalmente higienizado com produto especializado.');
+    lines.push('• Higienização profissional cuidadosa e avaliação exclusivamente visual sob luz forte no padrão internacional Goldmine.');
     lines.push('• Acompanha plásticos de proteção novos (interno e externo).');
     lines.push('• Embalagem reforçada com placas duras de papelão para garantir a integridade no transporte.');
     lines.push('• Envio rápido e seguro.');
 
-    const generated = lines.join('\n');
+    const generated = cleanDescriptionRedundancies(lines.join('\n'));
     onChangeShopeeDescription(generated);
     onChangeMlDescription(generated);
   };

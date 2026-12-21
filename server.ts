@@ -10,7 +10,7 @@ import { GoogleGenAI, Type, ThinkingLevel } from "@google/genai";
 import dotenv from "dotenv";
 import dns from "dns";
 import { calculateCorreiosRates, estimatePackageSpecs, VALDIR_ORIGIN_CEP, VALDIR_ORIGIN_CITY, VALDIR_ORIGIN_STATE } from "./src/utils/correiosMatrix";
-import { cleanLocationCode, formatLocationTag, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies, normalizeCountryName, isImportedCountry, getImportTag } from "./src/utils/formatHelper";
+import { cleanLocationCode, formatLocationTag, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies, normalizeCountryName, isImportedCountry, getImportTag, VISUAL_GRADING_NOTICE } from "./src/utils/formatHelper";
 
 // Force IPv4 first to prevent IPv6 DNS resolution connection hangs in container environments
 dns.setDefaultResultOrder("ipv4first");
@@ -274,12 +274,13 @@ Seu tom de voz é caloroso, amigável, acolhedor, conhecedor profundo de música
 INFORMAÇÕES ESSENCIAIS DA VALDIR DISCOS:
 1. **Envio & Embalagem**: Embalagem blindada com caixas de papelão reforçado duplo sob medida, plástico bolha reforçado, e discos acompanhados de plásticos protetores internos e externos novos de alta gramatura. Todos os vinis usados são higienizados profissionalmente e avaliados minuciosamente sob luz forte no padrão internacional Goldmine. Enviamos para todo o Brasil.
 2. **Pagamentos**: Aceitamos Pix (com desconto especial de 5% à vista), cartões de crédito em até 12x via Mercado Pago, e boleto.
-3. **Graduação Goldmine**:
+3. **Graduação Goldmine (Avaliação Exclusivamente Visual)**:
+   - **AVISO IMPORTANTE**: Devido ao grande volume de discos do acervo, os itens **não são testados ou ouvidos na agulha**. A avaliação do estado de conservação é feita exclusivamente de forma visual sob luz forte, seguindo rigorosamente o padrão internacional Goldmine. NUNCA diga que o disco "não pula" ou que foi testado na agulha.
    - **M (Mint)**: Novo e lacrado de fábrica.
-   - **NM (Near Mint)**: Quase novo, sem marcas ou chiados.
-   - **VG+ (Very Good Plus)**: Excelente estado, marcas superficiais mínimas que não afetam a audição.
-   - **VG (Very Good)**: Muito bom estado, pode ter chiado leve de fundo em trechos silenciosos, mas sem pular.
-   - **G+ / G**: Bom/regular com marcas e chiados audíveis.
+   - **NM (Near Mint)**: Quase novo, vinil brilhante sem marcas visíveis sob luz forte.
+   - **VG+ (Very Good Plus)**: Muito bom estado, marcas superficiais leves visíveis apenas sob luz forte.
+   - **VG (Very Good)**: Bom estado, com riscos superficiais visíveis sob luz forte compatíveis com o tempo de uso.
+   - **G+ / G**: Regular/desgastado, com riscos visíveis acentuados sob luz forte.
    - **Sessão Garimpo**: Itens com valores promocionais ou detalhes físicos informados com total transparência.
 4. **Camisetas Oficiais**: Camisetas em malha 100% algodão penteado 30.1 com estampas retrô do selo Valdir Discos ("Disco é Cultura", "Mascote Valdir", "Selo Vintage"). Modelos Unissex e Baby Look do P ao XGG.
 5. **Downloads Digitais**: Áudio em alta resolução (24-bit / 96kHz Lossless WAV/FLAC e MP3 320k) digitalizados diretamente de vinis raros com agulhas profissionais.
@@ -352,7 +353,7 @@ DIRETRIZES DE RECOMENDAÇÃO:
       } else if (lower.includes('pix') || lower.includes('pagamento') || lower.includes('cartao') || lower.includes('cartão') || lower.includes('desconto') || lower.includes('parcel')) {
         reply = "💳 **Formas de Pagamento & Desconto:**\n• **Pix:** 5% de desconto à vista imediato!\n• **Cartão de Crédito:** Parcelamento em até 12x pelo Mercado Pago.\n• **Boleto Bancário** e compra direta pelo WhatsApp.";
       } else if (lower.includes('estado') || lower.includes('conservacao') || lower.includes('conservação') || lower.includes('goldmine') || lower.includes('risco') || lower.includes('chiado') || lower.includes('vg') || lower.includes('nm') || lower.includes('mint')) {
-        reply = "🎵 **Classificação de Conservação (Padrão Internacional Goldmine):**\n• **M (Mint):** Novo, lacrado de fábrica.\n• **NM (Near Mint):** Quase novo, sem marcas visíveis.\n• **VG+ (Very Good Plus):** Excelente estado, pouquíssimas marcas superficiais, som limpo.\n• **VG (Very Good):** Muito bom estado, com chiados leves ocasionais de fundo, sem pulos.\n• **Garimpo:** Itens com preço reduzido e detalhes descritos com total transparência.";
+        reply = "🎵 **Classificação de Conservação (Padrão Internacional Goldmine):**\n• **M (Mint):** Novo, lacrado de fábrica.\n• **NM (Near Mint):** Quase novo, vinil brilhante sem marcas visíveis sob luz forte.\n• **VG+ (Very Good Plus):** Muito bom estado, com marcas superficiais leves de manuseio visíveis sob luz forte.\n• **VG (Very Good):** Bom estado, com riscos superficiais visíveis compatíveis com o tempo de uso.\n\n⚠️ **AVISO IMPORTANTE:** Devido ao grande volume de discos do acervo, os itens **não são testados ou ouvidos na agulha**. A avaliação é feita exclusivamente de forma visual sob luz forte no padrão Goldmine.";
       } else if (lower.includes('camiseta') || lower.includes('camisa') || lower.includes('tshirt') || lower.includes('t-shirt') || lower.includes('tamanho')) {
         reply = "👕 **Camisetas Oficiais Valdir Discos:**\nFeitas em malha premium 100% algodão penteado fio 30.1 com estampas retrô dos nossos selos clássicos. Temos tamanhos do P ao XGG nos modelos Unissex Tradicional e Baby Look!";
       } else if (lower.includes('download') || lower.includes('digital') || lower.includes('flac') || lower.includes('wav') || lower.includes('mp3') || lower.includes('alta resolucao') || lower.includes('hi-res')) {
@@ -1145,6 +1146,7 @@ function hasExplicitForeignCountryHint(text?: string): boolean {
     descLines.push(`1. **Higienização & Avaliação Goldmine:** Discos de vinil usados passam por higienização profissional cuidadosa e rigorosa inspeção visual sob luz forte no padrão internacional Goldmine (itens novos/lacrados permanecem intactos de fábrica).`);
     descLines.push(`2. **Plásticos Novos:** Enviamos com plásticos protetores externos e internos novos de alta espessura (micragem), protegendo sua mídia contra poeira e riscos.`);
     descLines.push(`3. **Embalagem Blindada:** Embalamos sob medida em caixas de papelão super reforçadas e plástico bolha extra, garantindo que seu produto chegue intacto e perfeito em suas mãos.`);
+    descLines.push(`\n${VISUAL_GRADING_NOTICE}`);
 
     const finalDescription = cleanDescriptionRedundancies(descLines.join("\n"));
 
@@ -2125,7 +2127,9 @@ Gere o anúncio estruturado estritamente em JSON contendo os seguintes campos:
         É TERMINANTEMENTE PROIBIDO omitir os nomes dos artistas nas faixas de uma coletânea / álbum VA!
       * Coloque cada faixa em uma nova linha separada por quebra de linha dupla.
    - Descreva de forma compacta e objetiva o Diferencial de Envio Premium Valdir Discos (higienização profissional cuidadosa, plásticos protetores novos, embalagem reforçada).
-   - REGRA CRÍTICA SOBRE TESTE DE DISCOS: Devido ao grande volume de discos do acervo, NUNCA afirme ou mencione que os discos foram testados, ouvidos ou tocados na agulha. Diga apenas que são higienizados profissionalmente e avaliados visualmente sob luz forte no padrão internacional Goldmine.
+   - REGRA CRÍTICA SOBRE AVALIAÇÃO VISUAL (OBRIGATÓRIA): NUNCA afirme ou mencione que os discos foram testados, tocados, ouvidos ou que não pulam / têm reprodução silenciosa. Inclua obrigatoriamente ao final da descrição este bloco exato:
+AVISO IMPORTANTE:
+Devido ao grande volume de discos do acervo, os itens não são testados ou ouvidos na agulha. A avaliação do estado de conservação é feita exclusivamente de forma visual sob luz forte, seguindo rigorosamente o padrão internacional Goldmine.
 
 4. **hashtags**:
    - Uma lista de 8 a 12 hashtags relevantes em português neutras.
@@ -3233,7 +3237,7 @@ PERGUNTA DO COMPRADOR:
 
 DIRETRIZES DE RESPOSTA:
 1. Responda de forma educada, precisa, profissional e acolhedora em português brasileiro (máximo de 2 a 3 frases concisas).
-2. Se a dúvida for sobre chiado/riscos/conservação, ressalte nossa avaliação visual rigorosa sob luz forte no padrão Goldmine, higienização profissional cuidadosa e embalagem blindada com plásticos protetores novos. NUNCA mencione que o disco foi testado na agulha ou tocado antes do envio.
+2. Se a dúvida for sobre chiado/riscos/conservação, explique com clareza que devido ao grande volume de discos do acervo os itens NÃO são testados ou ouvidos na agulha — a avaliação é feita exclusivamente de forma visual sob luz forte seguindo rigorosamente o padrão internacional Goldmine, com higienização profissional cuidadosa e plásticos protetores novos.
 3. Se a dúvida for sobre embalagem/frete, garanta que enviamos em caixa de papelão duplo reforçado, com plástico bolha e plásticos protetores novos internos e externos.
 4. Se a dúvida for sobre envio rápido, confirme que postamos no mesmo dia ou no próximo dia útil com código de rastreamento.
 5. Seja direto e encoraje o comprador a finalizar a compra com tranquilidade.
@@ -3245,7 +3249,7 @@ Gere apenas o texto final da resposta, sem introduções ou aspas extras.`;
         contents: prompt
       });
 
-      const replyText = response.text?.trim() || "Olá! O disco foi cuidadosamente higienizado e avaliado sob luz forte no padrão internacional Goldmine. Enviamos em embalagem blindada com papelão duplo e plásticos protetores novos. Qualquer dúvida estamos à disposição!";
+      const replyText = response.text?.trim() || "Olá! Devido ao grande volume do nosso acervo, não testamos os discos na agulha; a avaliação é feita exclusivamente de forma visual sob luz forte no padrão internacional Goldmine. O item passa por higienização profissional e vai em embalagem blindada com plásticos protetores novos!";
 
       return res.json({
         success: true,
@@ -3255,11 +3259,11 @@ Gere apenas o texto final da resposta, sem introduções ou aspas extras.`;
       console.warn("Error generating AI reply for question:", err);
       // Fallback response engine
       const lower = questionText.toLowerCase();
-      let fallback = "Olá! O disco está em excelente estado, higienizado e cuidadosamente avaliado no padrão Goldmine. Nossa embalagem é super reforçada com papelão duplo e plásticos protetores novos inclusos. Aguardamos sua compra!";
+      let fallback = "Olá! O disco foi higienizado profissionalmente e avaliado exclusivamente de forma visual sob luz forte no padrão Goldmine (não realizamos teste na agulha devido ao tamanho do acervo). Nossa embalagem é super reforçada com papelão duplo e plásticos protetores novos!";
       if (lower.includes('frete') || lower.includes('envio') || lower.includes('embalagem')) {
         fallback = "Olá! Enviamos em caixas de papelão duplo sob medida com cantoneiras e plástico bolha reforçado. O disco vai acompanhado de plásticos protetores novos internos e externos para chegar impecável!";
       } else if (lower.includes('risco') || lower.includes('chiado') || lower.includes('estado')) {
-        fallback = `Olá! O álbum está com conservação ${listingCondition || 'VG+'}, higienizado e avaliado com rigor sob luz forte no padrão Goldmine. Pode comprar com total segurança!`;
+        fallback = `Olá! O álbum está classificado como ${listingCondition || 'VG+'} por avaliação exclusivamente visual sob luz forte no padrão Goldmine (devido ao grande volume do acervo, os discos não são testados ou ouvidos na agulha), com higienização profissional cuidadosa!`;
       }
       return res.json({
         success: true,

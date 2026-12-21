@@ -21,43 +21,43 @@ export const GOLDMINE_VINYL_MEDIA: ConditionOption[] = [
   {
     code: 'M',
     name: 'Mint (M) - Vinil',
-    description: 'Novo/Lacrado. Absolutamente perfeito em todos os aspectos. Disco nunca tocado, sem qualquer sinal de uso.',
+    description: 'Novo/Lacrado. Absolutamente perfeito em todos os aspectos. Item lacrado de fábrica, sem qualquer sinal de uso ou manuseio.',
     vibe: 'bg-emerald-50 text-emerald-700 border-emerald-200'
   },
   {
     code: 'NM',
     name: 'Near Mint (NM) - Vinil',
-    description: 'Quase Perfeito. Vinil brilhante, sem marcas ou riscos visíveis sob luz forte direta.',
+    description: 'Quase Perfeito (avaliação visual sob luz forte). Vinil brilhante, sem marcas ou riscos visíveis.',
     vibe: 'bg-teal-50 text-teal-700 border-teal-200'
   },
   {
     code: 'EX',
     name: 'Excellent (EX / VG++) - Vinil',
-    description: 'Excelente. Apenas riscos de papel (hairlines) superficiais extremamente sutis que não afetam em nada a reprodução silenciosa.',
+    description: 'Excelente (avaliação visual sob luz forte). Apenas marcas de papel (hairlines) superficiais extremamente sutis e quase imperceptíveis.',
     vibe: 'bg-cyan-50 text-cyan-700 border-cyan-200'
   },
   {
     code: 'VG+',
     name: 'Very Good Plus (VG+) - Vinil',
-    description: 'Muito Bom Estado. Marcas superficiais leves (hairlines/scuffs) de uso, com ruído de fundo nulo ou quase imperceptível.',
+    description: 'Muito Bom Estado (avaliação visual sob luz forte). Apresenta apenas sinais ou riscos superficiais leves (hairlines/scuffs) de manuseio normal.',
     vibe: 'bg-blue-50 text-blue-700 border-blue-200'
   },
   {
     code: 'VG',
     name: 'Very Good (VG) - Vinil',
-    description: 'Bom Estado (avaliação visual sob luz forte). Apresenta riscos superficiais visíveis que podem causar chiado suave ou estalos ocasionais em trechos silenciosos.',
+    description: 'Bom Estado (avaliação visual sob luz forte). Apresenta riscos superficiais visíveis compatíveis com o tempo de uso, sem danos profundos aparentes.',
     vibe: 'bg-amber-50 text-amber-700 border-amber-200'
   },
   {
     code: 'G+',
     name: 'Good Plus (G+) - Vinil',
-    description: 'Regular (avaliação visual sob luz forte). Mídia bastante manuseada, sem brilho original, com marcas e riscos visíveis que geram estalos ou chiados contínuos.',
+    description: 'Regular (avaliação visual sob luz forte). Mídia bastante manuseada, com perda de brilho e vários riscos visíveis na superfície.',
     vibe: 'bg-orange-50 text-orange-700 border-orange-200'
   },
   {
     code: 'G',
     name: 'Good (G) - Vinil',
-    description: 'Bastante Desgastado (avaliação visual sob luz forte). Mídia com desgaste acentuado e muitos riscos visíveis que provocam ruídos constantes.',
+    description: 'Bastante Desgastado (avaliação visual sob luz forte). Mídia com desgaste acentuado e muitos riscos bem visíveis em toda a superfície.',
     vibe: 'bg-red-50 text-red-700 border-red-200'
   },
   {
@@ -159,25 +159,25 @@ export const GOLDMINE_CD_MEDIA: ConditionOption[] = [
   {
     code: 'VG',
     name: 'Very Good (VG) - CD',
-    description: 'Bom Estado. Riscos superficiais visíveis pela graduação Goldmine, conservação justa sem danos severos de leitura.',
+    description: 'Bom Estado (avaliação visual sob luz forte). Riscos superficiais visíveis na superfície óptica, sem trincas ou danos estruturais aparentes.',
     vibe: 'bg-amber-50 text-amber-700 border-amber-200'
   },
   {
     code: 'G+',
     name: 'Good Plus (G+) - CD',
-    description: 'Regular. Superfície bastante riscada, mas lida pelo leitor. Pode apresentar problemas de leitura em aparelhos mais sensíveis.',
+    description: 'Regular (avaliação visual sob luz forte). Superfície óptica bastante riscada por manuseio, sem garantia de leitura por não ser testado.',
     vibe: 'bg-orange-50 text-orange-700 border-orange-200'
   },
   {
     code: 'G',
     name: 'Good (G) - CD',
-    description: 'Bastante Desgastado. Muito riscado na superfície óptica, pode sofrer travamentos ou falhas de leitura dependendo do reprodutor.',
+    description: 'Bastante Desgastado (avaliação visual sob luz forte). Muito riscado na superfície óptica, indicado para colecionadores cientes da avaliação visual.',
     vibe: 'bg-red-50 text-red-700 border-red-200'
   },
   {
     code: 'F/P',
     name: 'Fair / Poor (F/P) - CD',
-    description: 'Ruim. Mídia severamente danificada, com furos na camada reflexiva de alumínio (laser rot) ou trincas. Não é lido ou pula constantemente.',
+    description: 'Ruim (avaliação visual sob luz forte). Mídia severamente riscada, com falhas na camada reflexiva (laser rot) ou trincas visíveis.',
     vibe: 'bg-rose-50 text-rose-700 border-rose-200'
   },
   {

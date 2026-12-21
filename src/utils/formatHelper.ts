@@ -1512,10 +1512,162 @@ export function cleanTitleRedundancies(title: string, platform: 'mercadolivre' |
  * - Garante apenas uma seção de "DIFERENCIAL DE ENVIO"
  * - Remove quebras de linha em excesso (mais de 2 consecutivas)
  */
+export const VISUAL_GRADING_NOTICE =
+  'AVISO IMPORTANTE:\nDevido ao grande volume de discos do acervo, os itens não são testados ou ouvidos na agulha. A avaliação do estado de conservação é feita exclusivamente de forma visual sob luz forte, seguindo rigorosamente o padrão internacional Goldmine.';
+
+/**
+ * Remove alegações antigas de que os discos foram testados ou garantias sonoras de reprodução
+ * ("toca sem pular", "reprodução silenciosa", "são testados", etc.).
+ */
+export function sanitizePlaybackTestClaims(text: string): string {
+  if (!text) return '';
+  let cleaned = String(text);
+
+  // 1. Títulos / blocos antigos que mencionavam "Higienização & Teste" / "Limpeza e Teste" / "PRODUTO REVISADO"
+  cleaned = cleaned.replace(/Higieniza[çc][ãa]o\s*(?:&|e)\s*Testes?/gi, 'Higienização & Avaliação Visual');
+  cleaned = cleaned.replace(/Limpeza\s*(?:&|e)\s*Testes?/gi, 'Higienização & Avaliação Visual');
+  cleaned = cleaned.replace(
+    /Garantia de uma [óo]tima reprodu[çc][ãa]o sem pulos ou travamentos\.?/gi,
+    'Inspeção visual minuciosa sob luz forte seguindo o padrão internacional Goldmine.'
+  );
+  cleaned = cleaned.replace(/\*\*PRODUTO REVISADO:\*\*/gi, '**AVALIAÇÃO VISUAL:**');
+
+  // 2. Frases antigas completas de "testado antes do envio" / "testado para não pular"
+  cleaned = cleaned.replace(
+    /(?:Discos de vinil|Todos os(?: nossos)? (?:discos|vinis)) usados passam por(?:\s+um processo(?:\s+minucioso)?\s+de|\s+rigorosa)?\s*(?:higieniza[çc][ãa]o|limpeza)[^.\n]*?(?:testad[oa]s|teste de audi[çc][ãa]o|e teste para garantir|testes? (?:cuidadosos )?de reprodu[çc][ãa]o)[^.\n]*\.?/gi,
+    'Todos os nossos discos usados passam por higienização profissional cuidadosa e avaliação exclusivamente visual sob luz forte no padrão internacional Goldmine.'
+  );
+  cleaned = cleaned.replace(
+    /Este vinil usado passou por limpeza detalhada e testes cuidadosos de reprodu[çc][ãa]o\.?/gi,
+    'Este vinil usado passou por higienização profissional cuidadosa e avaliação exclusivamente visual sob luz forte no padrão internacional Goldmine.'
+  );
+  cleaned = cleaned.replace(
+    /e teste de audi[çc][ãa]o antes do envio\s*\(itens novos\/lacrados permanecem intactos\)\.?/gi,
+    'e avaliação exclusivamente visual sob luz forte no padrão internacional Goldmine (itens novos/lacrados permanecem intactos).'
+  );
+  cleaned = cleaned.replace(
+    /e teste de audi[çc][ãa]o antes do envio\.?/gi,
+    'e avaliação exclusivamente visual sob luz forte no padrão internacional Goldmine.'
+  );
+
+  // 3. Padrões antigos de condição (VG+, VG, G+, G, EX) com ou sem acentos
+  cleaned = cleaned.replace(
+    /Durante a reprodu[çc][ãa]o, [ée] poss[íi]vel notar ru[íi]dos de agulha constantes \(chiados\), por[ée]m, o disco n[ãa]o pula nem trava, permitindo a audi[çc][ãa]o completa das faixas\.?/gi,
+    'Na avaliação exclusivamente visual sob luz forte (padrão Goldmine), a mídia apresenta desgaste acentuado e muitos riscos visíveis.'
+  );
+  cleaned = cleaned.replace(
+    /Toca com ru[íi]dos constantes de agulha,?\s*mas sem pular ou travar\.?/gi,
+    'Desgaste acentuado com muitos riscos visíveis na avaliação exclusivamente visual sob luz forte (padrão Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /V[áa]rios riscos superficiais vis[íi]veis,?\s*mas foi testado e toca 100%\s*(?:sem pular\s*)?em aparelhos convencionais\.?/gi,
+    'Vários riscos superficiais visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /Apresenta riscos vis[íi]veis e chiado suave ou estalos leves em trechos silenciosos,?\s*(?:mas )?toca totalmente sem pular/gi,
+    'Apresenta riscos superficiais visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine)'
+  );
+  cleaned = cleaned.replace(
+    /Apresenta riscos superficiais vis[íi]veis(?: sob luz forte)? que podem causar chiado suave ou estalos ocasionais em trechos silenciosos\.?/gi,
+    'Apresenta riscos superficiais visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /Apresenta algumas marcas superficiais leves,?\s*podendo conter chiados ocasionais de fundo,?\s*mas sem pular\.?/gi,
+    'Apresenta marcas e riscos superficiais visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /Apresenta marcas vis[íi]veis de uso que causam ru[íi]dos cont[íi]nuos de fundo,?\s*por[ée]m sem pulos ou travamentos na reprodu[çc][ãa]o\.?/gi,
+    'Apresenta marcas acentuadas e riscos bem visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /Regular\.\s*Disco bastante tocado,?\s*sem o brilho original,?\s*apresentando estalos e chiados cont[íi]nuos que podem se sobressair na reprodu[çc][ãa]o,?\s*mas toca do in[íi]cio ao fim/gi,
+    'Regular. Bastante manuseado, com perda de brilho e vários riscos visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine)'
+  );
+  cleaned = cleaned.replace(
+    /Bastante tocado,?\s*sem brilho original,?\s*com estalos e chiados cont[íi]nuos que podem sobressair,?\s*mas toca(?:\s+perfeitamente)?\s*sem pular/gi,
+    'Bastante manuseado, com perda de brilho e riscos visíveis sob luz forte (avaliação exclusivamente visual no padrão Goldmine)'
+  );
+  cleaned = cleaned.replace(
+    /Possui marcas vis[íi]veis de uso que causam ru[íi]dos de fundo percept[íi]veis,?\s*mas reproduz normalmente\.?/gi,
+    'Possui marcas e riscos visíveis de manuseio sob luz forte (avaliação exclusivamente visual no padrão Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /Marcas vis[íi]veis e desgaste,?\s*com chiados evidentes\.?/gi,
+    'Marcas acentuadas e desgaste visíveis sob luz forte (avaliação visual Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /com marcas e riscos vis[íi]veis que geram estalos ou chiados cont[íi]nuos\.?/gi,
+    'com marcas e riscos visíveis sob luz forte (avaliação visual Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /e muitos riscos vis[íi]veis que provocam ru[íi]dos constantes\.?/gi,
+    'e muitos riscos bem visíveis sob luz forte (avaliação visual Goldmine).'
+  );
+  cleaned = cleaned.replace(
+    /,?\s*com ru[íi]do de fundo nulo ou quase impercept[íi]vel\.?/gi,
+    ' (avaliação visual sob luz forte no padrão Goldmine).'
+  );
+
+  // 4. Clausulas genéricas (PT com ou sem acento)
+  cleaned = cleaned.replace(
+    /,?\s*que n[ãa]o afetam em nada a reprodu[çc][ãa]o silenciosa/gi,
+    ', visíveis apenas sob luz forte (avaliação visual Goldmine)'
+  );
+  cleaned = cleaned.replace(
+    /,?\s*que n[ãa]o afetam(?: em nada)? a reprodu[çc][ãa]o(?:\s*[,;]?\s*\(?toca(?:\s+(?:perfeitamente|totalmente))?\s*sem pulos?\)?)?/gi,
+    ' (avaliação exclusivamente visual sob luz forte no padrão Goldmine)'
+  );
+  cleaned = cleaned.replace(
+    /[.,;\s]*toca(?:\s+(?:perfeitamente|totalmente))?\s*sem pulos?(?:\s+ou\s+travar)?/gi,
+    ' (avaliação exclusivamente visual sob luz forte)'
+  );
+  cleaned = cleaned.replace(/M[íi]dia em bom estado de reprodu[çc][ãa]o\.?/gi, 'Mídia avaliada exclusivamente de forma visual sob luz forte no padrão Goldmine.');
+  cleaned = cleaned.replace(/,?\s*sem pular(?:\s+ou\s+travar)?/gi, '');
+  cleaned = cleaned.replace(/,?\s*sem pulos?/gi, '');
+
+  // Limpeza de pontuação residual após remoções
+  cleaned = cleaned.replace(/\(\s*\)/g, '');
+  cleaned = cleaned.replace(/\s+\)/g, ')');
+  cleaned = cleaned.replace(/\.\s*\)/g, ')');
+  cleaned = cleaned.replace(/\s+\./g, '.');
+  cleaned = cleaned.replace(/\.\s*\./g, '.');
+
+  return cleaned;
+}
+
+/**
+ * Remove blocos antigos/duplicados de AVISO IMPORTANTE e anexa uma única vez
+ * o aviso padrão oficial sobre avaliação exclusivamente visual.
+ */
+export function ensureVisualGradingNotice(description: string): string {
+  if (!description || !description.trim()) return '';
+  let body = String(description).replace(/\r\n/g, '\n').trim();
+
+  // Remove variações antigas (com ou sem acentos, negrito ou emoji)
+  body = body.replace(
+    /(?:^|\n{1,2})(?:⚠️|🚨|📌|ℹ️)?\s*\*{0,2}(?:AVISO|NOTA)\s+IMPORTANTE(?:\s+SOBRE\s+O\s+ACERVO)?\s*:?\*{0,2}\s*\n?[^\n]*(?:agulha|toca-discos|goldmine)[^\n]*(?:\n[^\n]*(?:goldmine|luz forte)[^\n]*)?/gi,
+    ''
+  );
+  body = body.replace(
+    /(?:^|\n{1,2})(?:⚠️|🚨|📌|ℹ️)?\s*\*{0,2}(?:AVISO|NOTA)\s+IMPORTANTE\s*:?\*{0,2}\s*\n?Devido ao grande volume[\s\S]*?(?=\n{2,}|$)/gi,
+    ''
+  );
+  body = body.replace(
+    /(?:^|\n{1,2})(?:Aviso importante sobre o acervo\s*:|Devido ao grande volume de discos do acervo,)[\s\S]*?Goldmine\./gi,
+    ''
+  );
+
+  body = sanitizePlaybackTestClaims(body);
+  body = body.replace(/\n{3,}/g, '\n\n').trim();
+
+  if (!body) return VISUAL_GRADING_NOTICE;
+  return `${body}\n\n${VISUAL_GRADING_NOTICE}`;
+}
+
 export function cleanDescriptionRedundancies(description: string): string {
   if (description === undefined || description === null) return '';
   let cleaned = typeof description === 'string' ? description : String(description);
-  if (!cleaned) return '';
+  if (!cleaned.trim()) return '';
 
   // 1. Remove menções repetidas ao código de localização
   const locMatch = cleaned.match(/^📍\s*(\[[^\]]+\])\n*/);
@@ -1542,7 +1694,10 @@ export function cleanDescriptionRedundancies(description: string): string {
     return envioCount === 1 ? match : '';
   });
 
-  // 4. Normaliza quebras de linha
+  // 4. Remove alegações de teste/reprodução e garante o AVISO IMPORTANTE oficial uma única vez
+  cleaned = ensureVisualGradingNotice(cleaned);
+
+  // 5. Normaliza quebras de linha
   cleaned = cleaned.replace(/\r\n/g, '\n');
   cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
 

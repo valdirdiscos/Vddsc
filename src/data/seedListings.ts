@@ -40,7 +40,7 @@ export const SEED_LISTINGS: SavedListing[] = [
     },
     condition: {
       mediaCondition: 'NM',
-      mediaDetails: 'Discos com brilho original impecável, reprodução silenciosa.',
+      mediaDetails: 'Discos com brilho original impecável (avaliação visual sob luz forte Goldmine).',
       sleeveCondition: 'EX',
       sleeveDetails: 'Capa dupla gatefold sem amassados nem fitas adesivas.',
       hasInsert: true,
@@ -291,7 +291,7 @@ export const SEED_LISTINGS: SavedListing[] = [
     },
     condition: {
       mediaCondition: 'VG+',
-      mediaDetails: 'Marcas estéticas de época, áudio vigoroso sem pulos.',
+      mediaDetails: 'Marcas estéticas superficiais de época sob luz forte (avaliação visual Goldmine).',
       sleeveCondition: 'VG',
       sleeveDetails: 'Capa simples com leve desgaste natural do tempo.',
       hasInsert: true,
@@ -477,7 +477,7 @@ export const SEED_LISTINGS: SavedListing[] = [
     },
     condition: {
       mediaCondition: 'VG',
-      mediaDetails: 'Prensagem de época com marcas estéticas e chiado leve.',
+      mediaDetails: 'Prensagem de época com marcas estéticas e riscos visíveis sob luz forte (avaliação visual Goldmine).',
       sleeveCondition: 'G+',
       sleeveDetails: 'Capa com desgaste nas bordas e durex antigo.',
       hasInsert: false
@@ -669,7 +669,7 @@ export const SEED_LISTINGS: SavedListing[] = [
     },
     condition: {
       mediaCondition: 'NM',
-      mediaDetails: 'Vinis em perfeito estado, áudio cristalino e potente.',
+      mediaDetails: 'Vinis em estado visual impecável sob luz forte (padrão Goldmine).',
       sleeveCondition: 'NM',
       sleeveDetails: 'Capa dupla gatefold impecável.',
       hasInsert: true

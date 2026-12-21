@@ -15,7 +15,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { SavedListing, Customer, SalesChannel, CartItem } from '../types';
-import { parseScannedCode, getSalesChannelMeta } from '../utils/qrcode';
+import {
+  findListingByScannedCode,
+  getSalesChannelMeta,
+  getCanonicalBarcode,
+  getListingSalePrice,
+  formatBrlPrice
+} from '../utils/qrcode';
 
 interface BarcodeQrScannerModalProps {
   isOpen: boolean;
@@ -82,8 +88,14 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const isScanningRef = useRef(false);
+  const lastScanFrameAtRef = useRef(0);
   const usbInputRef = useRef<HTMLInputElement>(null);
   const lastScannedCodeRef = useRef<{ code: string; timestamp: number }>({ code: '', timestamp: 0 });
+  const listingsRef = useRef<SavedListing[]>(listings);
+  const autoAddToCartRef = useRef<boolean>(autoAddToCart);
+  useEffect(() => { listingsRef.current = listings; }, [listings]);
+  useEffect(() => { autoAddToCartRef.current = autoAddToCart; }, [autoAddToCart]);
 
   // Handle initial code if provided from global scanner
   useEffect(() => {
@@ -120,7 +132,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
     }
   };
 
-  // Find listing by parsed result with exhaustive matching strategies
+  // Find listing using shared, bug-free matching engine (handles empty barcodes, lote_, manual_, ?scan= URLs)
   const findListingFromScannedText = (text: string) => {
     const rawClean = (text || '').trim();
     if (!rawClean) return;
@@ -133,77 +145,26 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
     lastScannedCodeRef.current = { code: rawClean, timestamp: now };
     setScannedRawText(rawClean);
 
-    const parsed = parseScannedCode(rawClean);
-    let found: SavedListing | undefined;
-
-    // Strategy 1: Direct ID Match (e.g., list_1740000000000)
-    if (parsed.id) {
-      const parsedIdClean = String(parsed.id).replace('list_', '');
-      found = listings.find(l => 
-        l.id === parsed.id || 
-        l.id === `list_${parsed.id}` ||
-        String(l.id || '').replace('list_', '') === parsedIdClean
-      );
-    }
-
-    // Strategy 2: Barcode Match (VD-XXXXXXXX, alphanumeric clean, suffix match)
-    if (!found && (parsed.barcode || rawClean)) {
-      const targetBarcode = String(parsed.barcode || rawClean).toUpperCase();
-      const targetClean = targetBarcode.replace(/[^A-Z0-9]/g, '');
-
-      found = listings.find(l => {
-        const itemBarcode = String(l.barcode || `VD-${String(l.id || '').replace('list_', '').slice(-8)}`).toUpperCase();
-        const itemClean = itemBarcode.replace(/[^A-Z0-9]/g, '');
-
-        if (itemBarcode === targetBarcode || itemClean === targetClean) return true;
-        if (targetClean.length >= 6 && itemClean.endsWith(targetClean)) return true;
-        if (itemClean.length >= 6 && targetClean.endsWith(itemClean)) return true;
-        return false;
-      });
-    }
-
-    // Strategy 3: Discogs Release ID match
-    if (!found && parsed.discogsId) {
-      found = listings.find(l => `${l.release?.id ?? ''}` === parsed.discogsId);
-    }
-
-    // Strategy 4: Catalog Number match (e.g. SMAS-2653, LP-001)
-    if (!found && (parsed.catno || rawClean.length >= 3)) {
-      const targetCat = String(parsed.catno || rawClean).toLowerCase().replace(/[\s-_/]/g, '');
-      found = listings.find(l => {
-        if (!l.release?.catno) return false;
-        const itemCat = String(l.release.catno).toLowerCase().replace(/[\s-_/]/g, '');
-        return itemCat === targetCat || (targetCat.length >= 4 && itemCat.includes(targetCat));
-      });
-    }
-
-    // Strategy 5: Check text matching inside title/artist
-    if (!found && rawClean.length >= 4) {
-      const q = rawClean.toLowerCase();
-      found = listings.find(l => 
-        String(l.release?.title || '').toLowerCase().includes(q) || 
-        String(l.release?.artist || '').toLowerCase().includes(q)
-      );
-    }
+    const found = findListingByScannedCode(listingsRef.current, rawClean);
 
     if (found) {
+      const effectivePrice = getListingSalePrice(found);
       playBeep(true);
       setScannedListing(found);
-      setSalePrice(found.pricing?.basePriceBrl || 0);
+      setSalePrice(effectivePrice);
       setNotFoundQuery(null);
       setSaleSuccessMessage(null);
 
-      // Auto Add to Cart feature for quick POS
-      if (autoAddToCart && onAddToCart) {
+      if (autoAddToCartRef.current && onAddToCart) {
         if (found.status === 'sold') {
           setSaleSuccessMessage(`Atenção: Este disco já consta como VENDIDO no estoque!`);
           setTimeout(() => setSaleSuccessMessage(null), 4000);
         } else {
-          onAddToCart(found);
+          onAddToCart(found, effectivePrice);
           setRecentlyAddedBanner({
             artist: found.release.artist,
             title: found.release.title,
-            price: found.pricing?.basePriceBrl || 0
+            price: effectivePrice
           });
           setTimeout(() => {
             setRecentlyAddedBanner(null);
@@ -391,10 +352,11 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         videoRef.current.setAttribute('playsinline', 'true');
-        videoRef.current.play();
+        await videoRef.current.play();
+        isScanningRef.current = true;
         setCameraActive(true);
         setCameraError(null);
-        requestAnimationFrame(tickCamera);
+        animationFrameRef.current = requestAnimationFrame(tickCamera);
       }
     } catch (err: any) {
       const errName = err?.name || '';
@@ -432,6 +394,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
   };
 
   const stopCamera = () => {
+    isScanningRef.current = false;
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
@@ -462,34 +425,47 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
   }, []);
 
   const tickCamera = async () => {
-    if (videoRef.current && videoRef.current.readyState === videoRef.current.HAVE_ENOUGH_DATA) {
+    if (!isScanningRef.current) return;
+
+    const now = performance.now();
+    if (now - lastScanFrameAtRef.current >= 90 && videoRef.current && videoRef.current.readyState >= videoRef.current.HAVE_CURRENT_DATA) {
+      lastScanFrameAtRef.current = now;
       const video = videoRef.current;
       let detectedCode: string | null = null;
 
-      // 1. Try native hardware BarcodeDetector (reads 1D Barcodes + QR at 60fps)
+      // 1. Try native hardware BarcodeDetector (reads QR + 1D barcodes super fast on Android Chrome)
       if (barcodeDetectorRef.current) {
         try {
           const barcodes = await barcodeDetectorRef.current.detect(video);
           if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
             detectedCode = barcodes[0].rawValue;
           }
-        } catch (err) {
-          // Native detector error fallback
-        }
+        } catch {}
       }
 
-      // 2. jsQR multi-pass fallback for QR codes
-      if (!detectedCode) {
+      // 2. jsQR fast fallback (center crop for small thermal stickers + full frame)
+      if (!detectedCode && canvasRef.current) {
         const canvas = canvasRef.current;
-        if (canvas) {
-          const ctx = canvas.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            const vWidth = video.videoWidth || 640;
-            const vHeight = video.videoHeight || 480;
-            const scale = Math.min(1, 800 / vWidth);
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          const vWidth = video.videoWidth || 640;
+          const vHeight = video.videoHeight || 480;
+
+          // Center-crop square (helps tiny 40x25 / 50x30 stickers fill the decode buffer)
+          const cropSize = Math.round(Math.min(vWidth, vHeight) * 0.65);
+          const cropX = Math.round((vWidth - cropSize) / 2);
+          const cropY = Math.round((vHeight - cropSize) / 2);
+          const targetCrop = Math.min(480, cropSize);
+          canvas.width = targetCrop;
+          canvas.height = targetCrop;
+          ctx.drawImage(video, cropX, cropY, cropSize, cropSize, 0, 0, targetCrop, targetCrop);
+          detectedCode = decodeCanvasWithFallback(canvas);
+
+          // Full frame fallback
+          if (!detectedCode) {
+            const scale = Math.min(1, 640 / vWidth);
             canvas.width = Math.round(vWidth * scale);
             canvas.height = Math.round(vHeight * scale);
-
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             detectedCode = decodeCanvasWithFallback(canvas);
           }
@@ -501,7 +477,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
       }
     }
 
-    if (scanMode === 'camera' && cameraActive) {
+    if (isScanningRef.current) {
       animationFrameRef.current = requestAnimationFrame(tickCamera);
     }
   };
@@ -548,10 +524,10 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
       customerId: selectedCustomerId || undefined,
       customerName: customer ? customer.name : undefined,
       saleDetails: {
-        salePrice: Number(salePrice) || scannedListing.pricing?.basePriceBrl || 0,
+        salePrice: Number(salePrice) || getListingSalePrice(scannedListing),
         platform: saleChannel,
         soldAt: new Date().toISOString(),
-        netProfit: Number(salePrice) || scannedListing.pricing?.basePriceBrl || 0,
+        netProfit: Number(salePrice) || getListingSalePrice(scannedListing),
         paymentStatus: 'pago',
         paymentMethod: paymentMethod,
         marketplaceOrderId: marketplaceOrderId.trim() || undefined,
@@ -949,7 +925,7 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
                       >
                         {listings.map(l => (
                           <option key={l.id} value={l.id}>
-                            {l.release.artist} - {l.release.title} ({l.drawer || 'Sem Gaveta'} • R$ {(l.pricing?.basePriceBrl || 0).toFixed(2)})
+                            {l.release.artist} - {l.release.title} ({l.drawer || 'Sem Gaveta'} • {formatBrlPrice(getListingSalePrice(l))})
                           </option>
                         ))}
                       </select>
@@ -961,8 +937,8 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
                     onClick={() => {
                       const target = listings.find(l => l.id === testSelectedListingId) || listings[0];
                       if (target) {
-                        const barcode = target.barcode || `VD-${String(target.id || '').replace('list_', '').slice(-8)}`;
-                        findListingFromScannedText(`VALDIR|${target.id}|${barcode}|${target.drawer || 'SEM_LOC'}`);
+                        const barcode = getCanonicalBarcode(target);
+                        findListingFromScannedText(`VALDIR|${target.id}|${barcode}`);
                       }
                     }}
                     className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-md"
@@ -1034,13 +1010,13 @@ export const BarcodeQrScannerModal: React.FC<BarcodeQrScannerModalProps> = ({
                   <div className="flex-1 space-y-1.5 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-mono font-black bg-indigo-500/20 text-indigo-300 px-2.5 py-0.5 rounded-lg border border-indigo-500/30">
-                        {scannedListing.barcode || `VD-${String(scannedListing.id || '').replace('list_', '').slice(-8)}`}
+                        {getCanonicalBarcode(scannedListing)}
                       </span>
                       <span className="text-xs font-mono font-bold bg-amber-500/20 text-amber-300 px-2.5 py-0.5 rounded-lg border border-amber-500/30">
                         📍 GAVETA: {scannedListing.drawer || 'SEM GAVETA'}
                       </span>
                       <span className="text-xs font-mono font-bold bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-lg border border-emerald-500/30">
-                        R$ {(scannedListing.pricing?.basePriceBrl || 0).toFixed(2)}
+                        {formatBrlPrice(getListingSalePrice(scannedListing))}
                       </span>
                       {scannedListing.status === 'sold' ? (
                         <span className="text-[10px] font-bold bg-rose-500/20 text-rose-300 px-2 py-0.5 rounded-md">

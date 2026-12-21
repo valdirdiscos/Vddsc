@@ -8,7 +8,14 @@ import { toPng } from 'html-to-image';
 import { SavedListing } from '../types';
 
 export interface ThermalPdfOptions {
-  format: 'thermal-80mm' | 'thermal-58mm' | 'sticker-50x30' | 'sticker-60x40' | 'a4-sheet';
+  format:
+    | 'thermal-80mm'
+    | 'thermal-58mm'
+    | 'sticker-40x25'
+    | 'sticker-50x30'
+    | 'sticker-60x40'
+    | 'sticker-80x50'
+    | 'a4-sheet';
   copies?: number;
   filename?: string;
 }
@@ -27,6 +34,62 @@ function loadImageDimensions(dataUrl: string): Promise<{ width: number; height: 
   });
 }
 
+function getExactDimensionsMm(
+  format: ThermalPdfOptions['format'],
+  aspectRatio: number
+): { widthMm: number; heightMm: number } {
+  switch (format) {
+    case 'sticker-40x25':
+      return { widthMm: 40, heightMm: 25 };
+    case 'sticker-50x30':
+      return { widthMm: 50, heightMm: 30 };
+    case 'sticker-60x40':
+      return { widthMm: 60, heightMm: 40 };
+    case 'sticker-80x50':
+      return { widthMm: 80, heightMm: 50 };
+    case 'thermal-58mm':
+      return { widthMm: 58, heightMm: Math.round(58 * aspectRatio) };
+    case 'thermal-80mm':
+    default:
+      return { widthMm: 80, heightMm: Math.round(80 * aspectRatio) };
+  }
+}
+
+/**
+ * Generates and downloads a multi-page PDF where EVERY page is one thermal sticker/label
+ * sized in exact millimeters for roll/thermal printers.
+ */
+export async function exportBatchThermalLabelsToPdf(
+  ticketImageDataUrls: string[],
+  options: {
+    format: Exclude<ThermalPdfOptions['format'], 'a4-sheet'>;
+    filename?: string;
+  }
+): Promise<void> {
+  if (ticketImageDataUrls.length === 0) {
+    throw new Error('Nenhuma etiqueta disponível para gerar PDF térmico.');
+  }
+  const { format, filename = 'etiquetas-termicas-lote.pdf' } = options;
+  const firstDims = await loadImageDimensions(ticketImageDataUrls[0]);
+  const { widthMm, heightMm } = getExactDimensionsMm(format, firstDims.height / firstDims.width);
+  const orientation = heightMm > widthMm ? 'portrait' : 'landscape';
+
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: [widthMm, heightMm]
+  });
+
+  for (let i = 0; i < ticketImageDataUrls.length; i++) {
+    if (i > 0) {
+      pdf.addPage([widthMm, heightMm], orientation);
+    }
+    pdf.addImage(ticketImageDataUrls[i], 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
+  }
+
+  pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+}
+
 /**
  * Generates and downloads a PDF file from a thermal ticket image (PNG data URL).
  */
@@ -43,19 +106,14 @@ export async function exportThermalTicketToPdf(
   const aspectRatio = pxHeight / pxWidth;
 
   if (format === 'a4-sheet') {
-    // Generate A4 document (210 x 297 mm) with centered labels or grid
     const pdf = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
       format: 'a4'
     });
 
-    const pageWidth = 210;
-    const pageHeight = 297;
-    const labelWidthMm = 70; // 70mm wide on A4
+    const labelWidthMm = 70;
     const labelHeightMm = labelWidthMm * aspectRatio;
-
-    // Arrange labels in a 2-column grid on A4
     const marginX = 25;
     const marginY = 20;
     const gapX = 20;
@@ -65,20 +123,14 @@ export async function exportThermalTicketToPdf(
     const perPage = cols * rows;
 
     for (let c = 0; c < copies; c++) {
-      const pageIndex = Math.floor(c / perPage);
       const indexOnPage = c % perPage;
-
       if (c > 0 && indexOnPage === 0) {
         pdf.addPage('a4', 'portrait');
       }
-
       const col = indexOnPage % cols;
       const row = Math.floor(indexOnPage / cols);
-
       const x = marginX + col * (labelWidthMm + gapX);
       const y = marginY + row * (labelHeightMm + gapY);
-
-      // Check if it fits on page; if height is tall, adjust
       pdf.addImage(ticketImageDataUrl, 'PNG', x, y, labelWidthMm, Math.min(labelHeightMm, 75), undefined, 'FAST');
     }
 
@@ -86,36 +138,18 @@ export async function exportThermalTicketToPdf(
     return;
   }
 
-  // Exact roll / sticker dimension in millimeters
-  let widthMm = 80;
-  if (format === 'thermal-58mm') {
-    widthMm = 58;
-  } else if (format === 'sticker-50x30') {
-    widthMm = 50;
-  } else if (format === 'sticker-60x40') {
-    widthMm = 60;
-  }
+  const { widthMm, heightMm } = getExactDimensionsMm(format, aspectRatio);
+  const orientation = heightMm > widthMm ? 'portrait' : 'landscape';
 
-  let heightMm: number;
-  if (format === 'sticker-50x30') {
-    heightMm = 30;
-  } else if (format === 'sticker-60x40') {
-    heightMm = 40;
-  } else {
-    // Dynamic continuous height based on aspect ratio
-    heightMm = Math.round(widthMm * aspectRatio);
-  }
-
-  // Create document with exact label dimensions
   const pdf = new jsPDF({
-    orientation: heightMm > widthMm ? 'portrait' : 'landscape',
+    orientation,
     unit: 'mm',
     format: [widthMm, heightMm]
   });
 
   for (let i = 0; i < copies; i++) {
     if (i > 0) {
-      pdf.addPage([widthMm, heightMm], heightMm > widthMm ? 'portrait' : 'landscape');
+      pdf.addPage([widthMm, heightMm], orientation);
     }
     pdf.addImage(ticketImageDataUrl, 'PNG', 0, 0, widthMm, heightMm, undefined, 'FAST');
   }

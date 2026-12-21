@@ -59,7 +59,7 @@ import { DiscogsRelease, ConditionSelection, PricingConfig, SavedListing, Shopee
 import { DIGITAL_ALBUM_PRODUCTS, DEFAULT_STORAGE_PROVIDERS } from './data/digitalMusicData';
 import { IntranetAuthModal } from './components/IntranetAuthModal';
 import { useCustomerAuth } from './context/CustomerAuthContext';
-import { getSalesChannelMeta } from './utils/qrcode';
+import { getSalesChannelMeta, getCanonicalBarcode, getListingSalePrice } from './utils/qrcode';
 import { detectReleaseParticularities, cleanLocationCode, cleanTitleRedundancies, buildOptimizedTitle, cleanDescriptionRedundancies, isImportedCountry, getImportTag } from './utils/formatHelper';
 import { extractDiscogsResilient, generateAllAdsResilient, fetchArtistBioResilient, buildLocalMarketplaceAds, normalizeReleasePayload, findAlbumCoverResilient } from './utils/apiFallback';
 import { CoverArtImg } from './components/CoverArtImg';
@@ -172,12 +172,32 @@ export default function App() {
   });
   const [previewStorefrontOverride, setPreviewStorefrontOverride] = useState<boolean>(false);
 
-  // Auto-detect URL shortcuts like #cadastro, #intranet, ?cadastro=1 to go straight to product registration
+  // Auto-detect URL shortcuts like #cadastro, #intranet, ?cadastro=1, or ?scan=<barcode> (from printed QR Link!)
   useEffect(() => {
     const handleUrlRoute = () => {
       try {
         const hash = (window.location.hash || '').toLowerCase();
         const search = (window.location.search || '').toLowerCase();
+        const params = new URLSearchParams(window.location.search || '');
+        const scanParam = params.get('scan') || params.get('codigo') || params.get('qr');
+
+        if (scanParam) {
+          setAppMode('intranet');
+          setMainTab('store_pos');
+          setInitialScannerCode(scanParam.trim());
+          if (isStaff) {
+            setIsScannerOpen(true);
+          } else {
+            setIsIntranetAuthModalOpen(true);
+          }
+          // Clean query param so reloads don't re-open endlessly
+          try {
+            const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+            window.history.replaceState({}, '', cleanUrl);
+          } catch {}
+          return;
+        }
+
         if (
           hash.includes('cadastro') || 
           search.includes('cadastro') || 
@@ -829,11 +849,16 @@ export default function App() {
     }
   }, [cartItems]);
 
-  // Save Label Handler
+  // Save Label Handler (keeps Firestore docs compact by stripping large base64 images)
   const handleSaveLabel = async (newLabel: SavedLabel) => {
+    const compactLabel: SavedLabel = { ...newLabel };
+    if (compactLabel.labelImageUrl && compactLabel.labelImageUrl.startsWith('data:') && compactLabel.labelImageUrl.length > 2000) {
+      delete compactLabel.labelImageUrl;
+    }
+
     setSavedLabels(prev => {
-      const filtered = prev.filter(l => l.id !== newLabel.id && !(l.barcode === newLabel.barcode && l.format === newLabel.format));
-      const updated = [newLabel, ...filtered];
+      const filtered = prev.filter(l => l.id !== compactLabel.id && !(l.barcode === compactLabel.barcode && l.format === compactLabel.format));
+      const updated = [compactLabel, ...filtered];
       try {
         localStorage.setItem('valdir_saved_labels_v1', JSON.stringify(updated));
       } catch {}
@@ -841,8 +866,8 @@ export default function App() {
     });
 
     try {
-      const cleaned = JSON.parse(JSON.stringify(newLabel));
-      await setDoc(doc(db, 'saved_labels', newLabel.id), cleaned);
+      const cleaned = JSON.parse(JSON.stringify(compactLabel));
+      await setDoc(doc(db, 'saved_labels', compactLabel.id), cleaned);
     } catch (err) {
       console.error('Erro ao salvar etiqueta no Firestore:', err);
     }
@@ -873,13 +898,13 @@ export default function App() {
 
   // Cart Handlers
   const handleAddToCart = (listing: SavedListing, customPrice?: number) => {
-    const originalPrice = customPrice !== undefined ? customPrice : (listing.pricing?.basePriceBrl || 0);
+    const originalPrice = customPrice !== undefined ? customPrice : getListingSalePrice(listing);
     const cartItemId = `cart_${listing.id}_${Date.now()}`;
     const newCartItem: CartItem = {
       id: cartItemId,
       listingId: listing.id,
       listing,
-      barcode: listing.barcode || `VD-${String(listing.id || '').replace('list_', '').slice(-8)}`,
+      barcode: getCanonicalBarcode(listing),
       artist: listing.release.artist,
       title: listing.release.title,
       coverImage: listing.customImages?.[0] || listing.release.coverImage,
@@ -1432,7 +1457,7 @@ export default function App() {
       };
       return {
         mediaCondition: media,
-        mediaDetails: mediaDetailsMap[media] || 'Mídia em bom estado de reprodução.',
+        mediaDetails: mediaDetailsMap[media] || 'Mídia avaliada exclusivamente de forma visual sob luz forte no padrão Goldmine.',
         sleeveCondition: sleeve,
         sleeveDetails: sleeveDetailsMap[sleeve] || 'Capa íntegra com sinais normais do tempo.',
         hasInsert: false
@@ -3971,9 +3996,10 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
+                            const existing = activeListingId ? savedListings.find(l => l.id === activeListingId) : undefined;
                             setQrModalListing({
                               id: activeListingId || undefined,
-                              barcode: release.barcode || (release.barcodes && release.barcodes[0]),
+                              barcode: existing?.barcode || getCanonicalBarcode({ id: activeListingId || undefined }),
                               release,
                               condition,
                               pricing,
@@ -3991,18 +4017,19 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
+                            const existing = activeListingId ? savedListings.find(l => l.id === activeListingId) : undefined;
                             setThermalPrintListing({
-                              id: activeListingId || undefined,
-                              barcode: release.barcode || (release.barcodes && release.barcodes[0]),
+                              id: activeListingId || `temp_${Date.now()}`,
+                              barcode: existing?.barcode || getCanonicalBarcode({ id: activeListingId || undefined }),
                               release,
                               condition,
                               pricing,
                               drawer,
                               salesChannels: activeSalesChannels
-                            });
+                            } as SavedListing);
                           }}
                           className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 shadow-xs"
-                          title="Imprimir Cupom Térmico (58mm / 80mm)"
+                          title="Imprimir Etiqueta Térmica com QR Code (40x25 / 50x30 / 60x40 / 58mm / 80mm)"
                         >
                           <Printer className="h-3.5 w-3.5 text-amber-700" />
                           <span>Térmica</span>
@@ -4313,6 +4340,27 @@ export default function App() {
                     onClick={() => {
                       const target = savedListings.find(l => l.id === saveToast.id) || {
                         id: saveToast.id,
+                        barcode: getCanonicalBarcode({ id: saveToast.id }),
+                        release,
+                        condition,
+                        pricing,
+                        drawer,
+                        salesChannels: activeSalesChannels
+                      };
+                      setThermalPrintListing(target as SavedListing);
+                      setSaveToast(null);
+                    }}
+                    className="text-xs font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                  >
+                    <Printer className="h-3.5 w-3.5" />
+                    Imprimir Etiqueta QR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = savedListings.find(l => l.id === saveToast.id) || {
+                        id: saveToast.id,
+                        barcode: getCanonicalBarcode({ id: saveToast.id }),
                         release,
                         condition,
                         pricing,
@@ -4325,7 +4373,7 @@ export default function App() {
                     className="text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer shadow-sm"
                   >
                     <QrCode className="h-3.5 w-3.5 text-indigo-400" />
-                    Ver QR Code
+                    QR Code
                   </button>
                   <button
                     type="button"

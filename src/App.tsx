@@ -52,7 +52,8 @@ import {
   HardDrive,
   Cloud,
   Zap,
-  Package
+  Package,
+  Instagram
 } from 'lucide-react';
 
 import { DiscogsRelease, ConditionSelection, PricingConfig, SavedListing, ShopeeListing, MercadoLivreListing, Customer, DJPlaylist, SalesChannel, SavedLabel, CartItem, PhysicalSaleOrder, LabelFormatType, DigitalAlbumProduct, StorageProviderConfig } from './types';
@@ -73,6 +74,7 @@ const PhysicalStorePos = lazy(() => import('./components/PhysicalStorePos').then
 const PosCartDrawer = lazy(() => import('./components/PosCartDrawer').then(m => ({ default: m.PosCartDrawer })));
 const DiscQRCodeModal = lazy(() => import('./components/DiscQRCodeModal').then(m => ({ default: m.DiscQRCodeModal })));
 const ThermalPrintModal = lazy(() => import('./components/ThermalPrintModal').then(m => ({ default: m.ThermalPrintModal })));
+const InstagramAdModal = lazy(() => import('./components/InstagramAdModal').then(m => ({ default: m.InstagramAdModal })));
 const PublicStorefront = lazy(() => import('./components/PublicStorefront').then(m => ({ default: m.PublicStorefront })));
 const OnlineOrdersIntranetTab = lazy(() => import('./components/OnlineOrdersIntranetTab').then(m => ({ default: m.OnlineOrdersIntranetTab })));
 const UnderConstructionPage = lazy(() => import('./components/UnderConstructionPage').then(m => ({ default: m.UnderConstructionPage })));
@@ -551,6 +553,7 @@ export default function App() {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrModalListing, setQrModalListing] = useState<any | null>(null);
   const [thermalPrintListing, setThermalPrintListing] = useState<SavedListing | null>(null);
+  const [instagramModalListing, setInstagramModalListing] = useState<any | null>(null);
 
   // Saved listings state (loaded from local storage)
   const [savedListings, setSavedListings] = useState<SavedListing[]>([]);
@@ -2119,6 +2122,13 @@ export default function App() {
             onClose={() => setThermalPrintListing(null)}
             listing={thermalPrintListing}
             onSaveLabel={handleSaveLabel}
+          />
+        )}
+        {!!instagramModalListing && (
+          <InstagramAdModal
+            isOpen={!!instagramModalListing}
+            onClose={() => setInstagramModalListing(null)}
+            listing={instagramModalListing}
           />
         )}
         {isAccessModalOpen && (
@@ -4037,6 +4047,32 @@ export default function App() {
 
                         <button
                           type="button"
+                          onClick={() => {
+                            const existing = activeListingId ? savedListings.find(l => l.id === activeListingId) : undefined;
+                            setInstagramModalListing({
+                              id: activeListingId || `temp_${Date.now()}`,
+                              barcode: existing?.barcode || getCanonicalBarcode({ id: activeListingId || undefined }),
+                              release,
+                              condition,
+                              pricing,
+                              drawer,
+                              customImages,
+                              isDoubleAlbum,
+                              isBoxSet,
+                              isSpecialEdition,
+                              isGatefold,
+                              specialEditionDetails
+                            });
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-all cursor-pointer bg-gradient-to-r from-fuchsia-600 via-pink-600 to-orange-500 hover:brightness-110 text-white shadow-sm active:scale-95"
+                          title="Gerar anúncio completo para Instagram (legenda, hashtags, carrossel, Reels, Stories e arte PNG)"
+                        >
+                          <Instagram className="h-3.5 w-3.5" />
+                          <span>Instagram</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => handlePublishCurrentListingToMarketplaces(['mercadolivre', 'shopee'])}
                           disabled={isPublishingMarketplaces}
                           className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer shadow-md bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 hover:from-amber-600 hover:to-orange-600 text-slate-950 active:scale-95 disabled:opacity-50"
@@ -4378,6 +4414,31 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
+                      const target = savedListings.find(l => l.id === saveToast.id) || {
+                        id: saveToast.id,
+                        barcode: getCanonicalBarcode({ id: saveToast.id }),
+                        release,
+                        condition,
+                        pricing,
+                        drawer,
+                        customImages,
+                        isDoubleAlbum,
+                        isBoxSet,
+                        isSpecialEdition,
+                        isGatefold,
+                        specialEditionDetails
+                      };
+                      setInstagramModalListing(target);
+                      setSaveToast(null);
+                    }}
+                    className="text-xs font-bold bg-gradient-to-r from-fuchsia-600 via-pink-600 to-orange-500 hover:brightness-110 text-white px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                  >
+                    <Instagram className="h-3.5 w-3.5" />
+                    Instagram
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       setMainTab('catalog');
                       setSaveToast(null);
                     }}
@@ -4407,6 +4468,14 @@ export default function App() {
               onClose={() => setThermalPrintListing(null)}
               listing={thermalPrintListing}
               onSaveLabel={handleSaveLabel}
+            />
+          )}
+
+          {!!instagramModalListing && (
+            <InstagramAdModal
+              isOpen={!!instagramModalListing}
+              onClose={() => setInstagramModalListing(null)}
+              listing={instagramModalListing}
             />
           )}
 

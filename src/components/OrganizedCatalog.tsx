@@ -10,7 +10,7 @@ import {
   Sparkles, Calendar, Layers, Shield, Tag, DollarSign, Eye, Play,
   ShoppingBag, CheckCircle, AlertCircle, RefreshCw, Bookmark, AlertTriangle,
   Edit3, FileText, Phone, Plus, Heart, QrCode, Printer, Flame, Star, Package, Percent,
-  LayoutGrid, Grid3X3, Table, Smartphone, Camera, Zap, ExternalLink, FileSpreadsheet
+  LayoutGrid, Grid3X3, Table, Smartphone, Camera, Zap, ExternalLink, FileSpreadsheet, Instagram
 } from 'lucide-react';
 import { SavedListing, Customer } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -24,6 +24,7 @@ import { ThermalPrintModal } from './ThermalPrintModal';
 import { LoteRegistrationForm } from './LoteRegistrationForm';
 import { ExportCatalogModal } from './ExportCatalogModal';
 import { CorreiosDeclarationModal } from './CorreiosDeclarationModal';
+import { InstagramAdModal } from './InstagramAdModal';
 import { CoverArtImg } from './CoverArtImg';
 
 interface OrganizedCatalogProps {
@@ -50,6 +51,7 @@ export const OrganizedCatalog: React.FC<OrganizedCatalogProps> = ({
   const [isLoteModalOpen, setIsLoteModalOpen] = useState(false);
   const [qrModalListing, setQrModalListing] = useState<SavedListing | null>(null);
   const [thermalPrintListing, setThermalPrintListing] = useState<SavedListing | null>(null);
+  const [instagramModalListing, setInstagramModalListing] = useState<SavedListing | null>(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [correiosDeclarationListing, setCorreiosDeclarationListing] = useState<SavedListing | null>(null);
   const [isGeneralCorreiosModalOpen, setIsGeneralCorreiosModalOpen] = useState(false);
@@ -1573,6 +1575,13 @@ Colecionar é preservar a história.`;
                                 <Printer className="h-3.5 w-3.5" />
                               </button>
                               <button
+                                onClick={() => setInstagramModalListing(item)}
+                                className="p-1 bg-gradient-to-br from-fuchsia-600 to-orange-500 hover:from-fuchsia-700 hover:to-orange-600 text-white rounded-lg transition-all cursor-pointer shadow-xs"
+                                title="Gerar Anúncio p/ Instagram (Legenda, Hashtags, Reels, Stories e Arte PNG)"
+                              >
+                                <Instagram className="h-3.5 w-3.5" />
+                              </button>
+                              <button
                                 onClick={() => setCorreiosDeclarationListing(item)}
                                 className="p-1 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200/60 rounded-lg transition-colors cursor-pointer"
                                 title="Gerar Declaração de Conteúdo dos Correios"
@@ -1976,6 +1985,14 @@ Colecionar é preservar a história.`;
                         >
                           <QrCode className="h-3 w-3 text-indigo-300" />
                           QR Code
+                        </button>
+                        <button
+                          onClick={() => setInstagramModalListing(item)}
+                          className="col-span-2 px-2 py-1.5 bg-gradient-to-r from-fuchsia-600 via-pink-600 to-orange-500 hover:from-fuchsia-700 hover:to-orange-600 text-white rounded-lg text-[10px] font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs"
+                          title="Gerar Anúncio Completo para Instagram (Feed, Hashtags, Carrossel, Reels, Stories e Arte PNG)"
+                        >
+                          <Instagram className="h-3 w-3" />
+                          Anúncio Instagram
                         </button>
                         <div className="flex items-center gap-1">
                           <button
@@ -2895,7 +2912,16 @@ Colecionar é preservar a história.`;
                       </div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setInstagramModalListing(selectedListing)}
+                      className="py-2.5 px-2 bg-gradient-to-r from-fuchsia-600 via-pink-600 to-orange-500 hover:from-fuchsia-700 hover:to-orange-600 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
+                      title="Gerar anúncio completo com hashtags, carrossel, reels, stories e arte PNG"
+                    >
+                      <Instagram className="h-4 w-4" />
+                      Instagram
+                    </button>
                     <button
                       type="button"
                       onClick={() => setQrModalListing(selectedListing)}
@@ -2910,7 +2936,7 @@ Colecionar é preservar a história.`;
                       className="py-2.5 px-2 bg-indigo-700/80 hover:bg-indigo-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border border-indigo-500/50"
                     >
                       <Printer className="h-4 w-4 text-indigo-200" />
-                      Cupom Térmico
+                      Térmica
                     </button>
                     <button
                       type="button"
@@ -2919,7 +2945,7 @@ Colecionar é preservar a história.`;
                       title="Gerar Declaração de Conteúdo Oficial dos Correios para este disco"
                     >
                       <Package className="h-4 w-4 text-yellow-300" />
-                      Declaração Correios
+                      Correios
                     </button>
                   </div>
                 </div>
@@ -4268,6 +4294,13 @@ Colecionar é preservar a história.`;
             });
           }
         }}
+      />
+
+      {/* Dedicated Instagram Ad Studio Modal */}
+      <InstagramAdModal
+        isOpen={!!instagramModalListing}
+        onClose={() => setInstagramModalListing(null)}
+        listing={instagramModalListing}
       />
 
       {/* Modal de Cadastro de Lote (Combo de 4 Discos) */}
